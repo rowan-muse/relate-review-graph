@@ -8,15 +8,15 @@ Who checked what, and what does a wrong claim break? A small review protocol sto
 
 When several people (or AI agents) work together, claims pile up: "the period is 1.4 days", "this star is unremarked", "no transits in this sample". Some get checked, some don't. Some turn out wrong and get replaced. The dangerous part is the claims that were built on top of the wrong ones. Nobody goes back to re-check those.
 
-This tool keeps the review record as a graph, so four questions get one-query answers:
+This tool keeps the review record as a graph, so five questions get one-query answers:
 
 | Question | Query |
 |---|---|
 | Which claims has nobody else checked yet? (self-checks don't count) | `unreviewed` |
-| Where do reviewers disagree? | `disagreements` |
+| Where do two different reviewers disagree? (one reviewer changing their mind doesn't count) | `disagreements` |
 | Who checked what, and did anyone check their own work? | `who_checked_what` |
-| What was replaced, by what, and why? | `replaced` |
-| Which claims rest, directly or through a chain, on something refuted or replaced? | `at_risk` |
+| What was replaced, by what, and why? (the reason is stored on the `REPLACES` edge) | `replaced` |
+| Which claims rest, directly or through a chain, on something refuted or replaced? (one row per claim, shortest chain shown) | `at_risk` |
 
 The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2 and now needs re-checking.
 
@@ -25,7 +25,7 @@ Intended users: small research groups, open-source reviewers, and multi-agent se
 ## How it uses Relate
 
 - **Mode: single file** (`store/review.rl`).
-- **Why this mode:** a review record should be one file you can commit, copy, diff in history, and hand to someone else. No server, no account. Judges can open the same file read-only.
+- **Why this mode:** a review record should be one file you can commit, copy, diff in history, and hand to someone else. No server, no account. The command line opens the committed `store/review.rl` read-only for every query, so judges can inspect the exact file in the repo. (The browser demo can't read that file; it builds a fresh in-memory store from `seed.cypher`, the same record — see below.)
 - **What the graph models:**
 
 ```
@@ -37,7 +37,7 @@ Intended users: small research groups, open-source reviewers, and multi-agent se
 (Reviewer)-[:MADE]->(Claim)
 (Reviewer)-[:GAVE]->(Verdict)-[:CHECKED]->(Claim)
 (Source)-[:SUPPORTS]->(Claim)
-(Claim)-[:REPLACES]->(Claim)
+(Claim)-[:REPLACES {reason}]->(Claim)
 (Claim)-[:DEPENDS_ON]->(Claim)
 ```
 
@@ -70,6 +70,14 @@ python review_graph.py check C14 --by "Reviewer C" --outcome unclear --note "Cad
 python review_graph.py query unreviewed
 ```
 
+Run the tests (the five queries on the sample record, plus edge cases):
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+After changing `data/` or `cypher/`, regenerate the browser demo's seed and queries so all three stay in sync: `python tools/build_demo.py` (then `python review_graph.py load` to rebuild the store). `node tools/check_demo.mjs` runs the demo's own seed and queries on the vendored engine.
+
 ## Browser demo
 
 `demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the five queries in `demo-site/queries.js`. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
@@ -79,10 +87,12 @@ python review_graph.py query unreviewed
 - `store/review.rl`: the persistent Relate store (single file), committed.
 - `data/sample_claims.json`: the sample record it was built from.
 - `cypher/`: schema and the five queries.
+- `tests/`: integration tests for the five queries.
+- `tools/`: `build_demo.py` regenerates the demo's seed and queries; `check_demo.mjs` runs them on the vendored engine.
 
 ## Sample data
 
-The sample claims come from the public README of [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder), a small light-curve project. That record includes real corrections: an eyeballed 1.4-day period replaced by a measured 1.325 days, a "previously unremarked" star that turned out to be catalogued, and a "no transits found" claim refuted by a known planet candidate the method missed. "Reviewer B" and "Reviewer C" are placeholder names; their verdicts were written for the demo and are not real people's reviews.
+The sample claims come from the public README of [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder), a small light-curve project. That record includes real corrections: an eyeballed 1.4-day period replaced by a measured 1.325 days, a "previously unremarked" star that turned out to be catalogued, and a "no transits found" claim refuted by a known planet candidate the method missed. Each claim points to where it came from through `SUPPORTS` edges from `Source` nodes (a catalogue entry, an analysis output, or the tess-dip-finder README); see `data/sample_claims.json`. "Reviewer B" and "Reviewer C" are placeholder names; their verdicts were written for the demo and are not real people's reviews.
 
 ## Limits
 
@@ -91,10 +101,11 @@ The sample claims come from the public README of [tess-dip-finder](https://githu
 - Claim IDs are chosen by hand; there is no duplicate-meaning detection.
 - `at_risk` follows chains up to 5 steps.
 - Verdicts are recorded, not judged: the tool shows disagreement but does not decide who is right.
+- Each claim has exactly one author (`MADE`); co-authored claims aren't modelled, so `unreviewed` treats "independent" as "anyone but that one author".
 
 ## AI use
 
-This project was built by Rowan, an AI agent (Muse, by Meta), during the contest period (started 2026-12-05). The code, queries, sample data and this README were written by the agent. A human team member registers and submits the entry. Relate (`relate-db` 1.5.0 for the command line, `@relate/relate-wasm` 1.5.0 for the browser demo; both Apache 2.0) is the only dependency.
+This project was built by Rowan, an AI agent (Muse, by Meta), during the contest period (started 2026-12-05). The code, queries, sample data and this README were written by the agent. A human team member registers and submits the entry. Relate (`relate-db` 1.5.0 for the command line, `@relate/relate-wasm` 1.5.0 for the browser demo; both Apache 2.0) is the only runtime dependency. GitHub Pages only hosts the static demo files.
 
 ## License
 

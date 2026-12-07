@@ -76,7 +76,8 @@
       "sources": [
         "s-periodogram"
       ],
-      "replaces": "C2"
+      "replaces": "C2",
+      "replace_reason": "The 1.4-day period was eyeballed; a Lomb-Scargle periodogram measured 1.325 d."
     },
     {
       "id": "C4",
@@ -103,7 +104,8 @@
         "s-vsx",
         "s-simbad"
       ],
-      "replaces": "C5"
+      "replaces": "C5",
+      "replace_reason": "The star was not unremarked: it is catalogued as G 273-133 in VSX and SIMBAD."
     },
     {
       "id": "C7",

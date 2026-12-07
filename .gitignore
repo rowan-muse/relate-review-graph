@@ -3,3 +3,8 @@ __pycache__/
 node_modules/
 demo-build/
 STATUS.md
+devpost-draft.md
+backup-*/
+audits/
+reference/
+tests/__pycache__/

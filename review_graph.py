@@ -7,7 +7,7 @@ Commands:
   query <name>                    run cypher/<name>.cypher (unreviewed, disagreements,
                                   who_checked_what, replaced, at_risk)
   report                          run all queries
-  add-claim ID TEXT --by NAME --label LABEL [--depends ID ...] [--replaces ID]
+  add-claim ID TEXT --by NAME --label LABEL [--depends ID ...] [--replaces ID [--reason TEXT]]
   check CLAIM_ID --by NAME --outcome confirmed|refuted|unclear [--note TEXT]
 """
 import argparse, json, os, sys
@@ -26,14 +26,21 @@ def statements(path):
     return [s.strip() for s in text.split(";") if s.strip()]
 
 
-def connect(read_only=False):
-    os.makedirs(os.path.dirname(STORE), exist_ok=True)
-    return relate.connect(STORE, read_only=read_only)
+def connect(read_only=False, store=None):
+    store = store or STORE
+    os.makedirs(os.path.dirname(store), exist_ok=True)
+    return relate.connect(store, read_only=read_only)
 
 
 def ensure_reviewer(conn, name, kind="ai"):
     conn.execute("MERGE (r:Reviewer {name: $name}) ON CREATE SET r.kind = $kind",
                  {"name": name, "kind": kind})
+
+
+def add_replaces(conn, newer, older, reason=""):
+    conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) "
+                 "CREATE (a)-[:REPLACES {reason: $reason}]->(b)",
+                 {"a": newer, "b": older, "reason": reason or ""})
 
 
 def add_claim(conn, c):
@@ -51,8 +58,7 @@ def add_claim(conn, c):
         conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:DEPENDS_ON]->(b)",
                      {"a": c["id"], "b": d})
     if c.get("replaces"):
-        conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:REPLACES]->(b)",
-                     {"a": c["id"], "b": c["replaces"]})
+        add_replaces(conn, c["id"], c["replaces"], c.get("replace_reason", ""))
 
 
 def add_verdict(conn, v):
@@ -69,11 +75,12 @@ def add_verdict(conn, v):
          "note": v.get("note", "")})
 
 
-def load(path):
+def load(path, store=None, quiet=False):
+    store = store or STORE
     data = json.load(open(path))
-    if os.path.exists(STORE):
-        os.remove(STORE)
-    conn = connect()
+    if os.path.exists(store):
+        os.remove(store)
+    conn = connect(store=store)
     for s in statements(os.path.join(CYPHER, "schema.cypher")):
         conn.execute(s)
     conn.autocommit = False
@@ -89,8 +96,7 @@ def load(path):
             conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:DEPENDS_ON]->(b)",
                          {"a": c["id"], "b": d})
         if c.get("replaces"):
-            conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:REPLACES]->(b)",
-                         {"a": c["id"], "b": c["replaces"]})
+            add_replaces(conn, c["id"], c["replaces"], c.get("replace_reason", ""))
     for v in data["verdicts"]:
         add_verdict(conn, v)
     conn.commit()
@@ -99,7 +105,9 @@ def load(path):
     rels = list(conn.execute(
         "MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS n ORDER BY rel"))
     conn.close()
-    print("loaded", os.path.relpath(STORE))
+    if quiet:
+        return
+    print("loaded", os.path.relpath(store))
     for row in counts + rels:
         print("  ", row.get("kind") or row.get("rel"), row["n"])
 
@@ -135,6 +143,7 @@ def main():
     a = sub.add_parser("add-claim"); a.add_argument("id"); a.add_argument("text")
     a.add_argument("--by", required=True); a.add_argument("--label", required=True, choices=sorted(LABELS))
     a.add_argument("--depends", nargs="*", default=[]); a.add_argument("--replaces")
+    a.add_argument("--reason", default="", help="why this claim replaces the older one")
     c = sub.add_parser("check"); c.add_argument("claim")
     c.add_argument("--by", required=True); c.add_argument("--outcome", required=True, choices=sorted(OUTCOMES))
     c.add_argument("--note", default="")
@@ -152,7 +161,8 @@ def main():
     elif args.cmd == "add-claim":
         conn = connect()
         add_claim(conn, {"id": args.id, "text": args.text, "label": args.label, "made_by": args.by,
-                         "depends_on": args.depends, "replaces": args.replaces})
+                         "depends_on": args.depends, "replaces": args.replaces,
+                         "replace_reason": args.reason})
         conn.close(); print("added", args.id)
     elif args.cmd == "check":
         conn = connect()
