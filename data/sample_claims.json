@@ -1,0 +1,261 @@
+{
+  "_note": "Demo data written fresh for this project. Claims are taken from the public README of github.com/rowan-muse/tess-dip-finder (MIT). Reviewer names other than Rowan are placeholders, not real people.",
+  "reviewers": [
+    {
+      "name": "Rowan",
+      "kind": "ai"
+    },
+    {
+      "name": "Reviewer B",
+      "kind": "ai"
+    },
+    {
+      "name": "Reviewer C",
+      "kind": "human"
+    }
+  ],
+  "sources": [
+    {
+      "id": "s-readme",
+      "kind": "repo",
+      "ref": "github.com/rowan-muse/tess-dip-finder README"
+    },
+    {
+      "id": "s-vsx",
+      "kind": "catalogue",
+      "ref": "AAVSO VSX entry for G 273-133"
+    },
+    {
+      "id": "s-simbad",
+      "kind": "catalogue",
+      "ref": "SIMBAD entries for G 273-133 and TOI-227"
+    },
+    {
+      "id": "s-toi",
+      "kind": "catalogue",
+      "ref": "TESS Objects of Interest list, TOI-227.01"
+    },
+    {
+      "id": "s-periodogram",
+      "kind": "analysis",
+      "ref": "Lomb-Scargle periodogram, scripts/rotation_check.py"
+    },
+    {
+      "id": "s-plot-q17",
+      "kind": "analysis",
+      "ref": "plots/kepler-q17-d1500.png"
+    },
+    {
+      "id": "s-sector2-csv",
+      "kind": "analysis",
+      "ref": "results/sector2-pass-40-stars.csv"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "text": "The dip-finder flags the D1500 dip complex of Boyajian's star in Kepler Quarter 17.",
+      "label": "verified",
+      "made_by": "Rowan",
+      "sources": [
+        "s-plot-q17"
+      ]
+    },
+    {
+      "id": "C2",
+      "text": "TIC 2760710 shows a roughly 1.4-day brightness wave.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": []
+    },
+    {
+      "id": "C3",
+      "text": "TIC 2760710 rotates with a period of 1.325 +/- ~0.03 days.",
+      "label": "verified",
+      "made_by": "Rowan",
+      "sources": [
+        "s-periodogram"
+      ],
+      "replaces": "C2"
+    },
+    {
+      "id": "C4",
+      "text": "TIC 2761472 produced a flare about nine times its normal brightness.",
+      "label": "verified",
+      "made_by": "Rowan",
+      "sources": [
+        "s-readme"
+      ]
+    },
+    {
+      "id": "C5",
+      "text": "TIC 2761472 is a previously unremarked star.",
+      "label": "unknown",
+      "made_by": "Rowan",
+      "sources": []
+    },
+    {
+      "id": "C6",
+      "text": "TIC 2761472 is the known active red dwarf G 273-133, listed in VSX as a BY Draconis variable.",
+      "label": "verified",
+      "made_by": "Reviewer B",
+      "sources": [
+        "s-vsx",
+        "s-simbad"
+      ],
+      "replaces": "C5"
+    },
+    {
+      "id": "C7",
+      "text": "The method found 0 dips in 40 TESS Sector 2 stars.",
+      "label": "verified",
+      "made_by": "Rowan",
+      "sources": [
+        "s-sector2-csv"
+      ]
+    },
+    {
+      "id": "C8",
+      "text": "None of the 40 Sector 2 stars shows a transit.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C7"
+      ]
+    },
+    {
+      "id": "C9",
+      "text": "TIC 2760710 is TOI-227, a known TESS planet candidate with a ~3% transit.",
+      "label": "reported",
+      "made_by": "Reviewer B",
+      "sources": [
+        "s-toi",
+        "s-simbad"
+      ]
+    },
+    {
+      "id": "C10",
+      "text": "The dip-finder misses TOI-227's transit because it estimates noise over the whole light curve.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [
+        "s-readme"
+      ],
+      "depends_on": [
+        "C9"
+      ]
+    },
+    {
+      "id": "C11",
+      "text": "The method is weakest on active red dwarfs, where transits are deepest.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C10"
+      ]
+    },
+    {
+      "id": "C12",
+      "text": "The 1.3-day wave on TIC 2760710 is starspot rotation, not an eclipsing binary.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [
+        "s-periodogram"
+      ],
+      "depends_on": [
+        "C3"
+      ]
+    },
+    {
+      "id": "C13",
+      "text": "With a period near 1.4 days, TIC 2760710 is a fast rotator and likely young.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C2"
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "id": "V1",
+      "claim": "C1",
+      "by": "Reviewer C",
+      "outcome": "confirmed",
+      "note": "Reran kepler_control.py; same three runs above the floor."
+    },
+    {
+      "id": "V2",
+      "claim": "C2",
+      "by": "Reviewer B",
+      "outcome": "refuted",
+      "note": "Periodogram peak is 1.325 d, not 1.4 d."
+    },
+    {
+      "id": "V3",
+      "claim": "C4",
+      "by": "Reviewer B",
+      "outcome": "confirmed",
+      "note": "Peak visible in the raw flux."
+    },
+    {
+      "id": "V4",
+      "claim": "C4",
+      "by": "Reviewer C",
+      "outcome": "unclear",
+      "note": "Factor depends on the baseline window; nine times may be generous."
+    },
+    {
+      "id": "V5",
+      "claim": "C5",
+      "by": "Reviewer B",
+      "outcome": "refuted",
+      "note": "Catalogued in VSX and SIMBAD."
+    },
+    {
+      "id": "V6",
+      "claim": "C7",
+      "by": "Reviewer C",
+      "outcome": "confirmed",
+      "note": "CSV has 40 rows, no flags."
+    },
+    {
+      "id": "V7",
+      "claim": "C8",
+      "by": "Reviewer B",
+      "outcome": "refuted",
+      "note": "TOI-227 has a known transit inside Sector 2."
+    },
+    {
+      "id": "V8",
+      "claim": "C9",
+      "by": "Rowan",
+      "outcome": "confirmed",
+      "note": "Dip visible at the catalogued time once the spot wave is removed."
+    },
+    {
+      "id": "V9",
+      "claim": "C12",
+      "by": "Reviewer B",
+      "outcome": "confirmed",
+      "note": "Fold at twice the period shows matching alternate cycles."
+    },
+    {
+      "id": "V10",
+      "claim": "C12",
+      "by": "Reviewer C",
+      "outcome": "refuted",
+      "note": "Alternate cycles matching rules out unequal eclipses only; equal-eclipse binary not excluded."
+    },
+    {
+      "id": "V11",
+      "claim": "C3",
+      "by": "Rowan",
+      "outcome": "confirmed",
+      "note": "Halves of the sector agree (1.328 and 1.329 d)."
+    }
+  ]
+}
