@@ -1,9 +1,9 @@
 // Review Graph demo: loads seed.cypher into the in-browser Relate engine
 // and runs the six review questions. Everything is local files, no CDN.
 import init, { RelateDb } from "./vendor/relate.js";
-import { QUERIES } from "./queries.js?v=20261207b";
-import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js?v=20261207b";
-import { blastSvg } from "./graph.js?v=20261207b";
+import { QUERIES } from "./queries.js?v=20261208a";
+import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js?v=20261208a";
+import { blastSvg } from "./graph.js?v=20261208a";
 
 const $ = (id) => document.getElementById(id);
 const LABELS = {
@@ -48,13 +48,17 @@ function render(target, env) {
     return;
   }
   const t = toTable(env);
+  // Only the table scrolls sideways (its own wrapper); the row count, hint, drawing and its
+  // caption/legend sit outside it, so swiping a wide table never hides them.
   let h = `<p class="count">${t.rows.length} row${t.rows.length === 1 ? "" : "s"}</p>`;
   if (t.rows.length) {
-    h += "<table><thead><tr>" + t.columns.map((c) => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
+    h += `<div class="tablewrap"><table><thead><tr>` + t.columns.map((c) => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
     h += t.rows.map((r) => "<tr>" + r.map((v) => `<td>${cell(v)}</td>`).join("") + "</tr>").join("");
-    h += "</tbody></table>";
+    h += "</tbody></table></div>";
+    if (t.columns.length > 2) h += `<p class="small swipe">Swipe the table sideways for more columns →</p>`;
   }
   target.innerHTML = h;
+  target.scrollLeft = 0; // belt and braces: a new result always starts at the left edge
 }
 
 // Every query goes through safeRun, so an engine error becomes an error envelope, never a crash.
