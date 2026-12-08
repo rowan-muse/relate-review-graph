@@ -6,7 +6,9 @@ Commands:
   load [json]                     build the store from a JSON file (default: data/sample_claims.json)
   query <name>                    run cypher/<name>.cypher (unreviewed, disagreements,
                                   who_checked_what, replaced, at_risk)
-  report                          run all queries
+  blast CLAIM_ID                  blast radius: everything resting on one wrong claim
+                                  (refuted or replaced), every route, up to 10 steps
+  report                          run all queries, plus the blast radius of each wrong claim
   add-claim ID TEXT --by NAME --label LABEL [--depends ID ...] [--replaces ID [--reason TEXT]]
                                   [--new-reviewer --kind ai|human]
   check CLAIM_ID --by NAME --outcome confirmed|refuted|unclear [--note TEXT]
@@ -216,14 +218,39 @@ def load(path, store=None, quiet=False):
         print("  ", row.get("kind") or row.get("rel"), row["n"])
 
 
-def run_query(name, conn=None):
+def run_query(name, conn=None, params=None):
     own = conn is None
     conn = conn or connect(read_only=True)
     try:
         rows = []
         for s in statements(os.path.join(CYPHER, f"{name}.cypher")):
-            rows = [r.data() for r in conn.execute(s)]
+            rows = [r.data() for r in (conn.execute(s, params) if params else conn.execute(s))]
         return rows
+    finally:
+        if own:
+            conn.close()
+
+
+def claim_number(cid):
+    return int(cid[1:])
+
+
+def wrong_claims(conn=None):
+    """IDs of claims refuted by a verdict or replaced by a newer claim, in number order."""
+    return sorted((r["id"] for r in run_query("wrong_claims", conn)), key=claim_number)
+
+
+def blast(root, conn=None):
+    """Everything resting on one wrong claim. The ID must look like C<number> and be a wrong claim."""
+    own = conn is None
+    conn = conn or connect(read_only=True)
+    try:
+        if not re.fullmatch(r"C[0-9]+", str(root)):
+            raise ReviewError(f"bad claim ID {root!r}; claim IDs look like C2")
+        wrong = wrong_claims(conn)
+        if root not in wrong:
+            raise ReviewError(f"{root} is not a wrong claim (refuted or replaced): pick one of {', '.join(wrong)}")
+        return run_query("blast_radius", conn, {"root": root})
     finally:
         if own:
             conn.close()
@@ -250,6 +277,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     l = sub.add_parser("load"); l.add_argument("json", nargs="?", default=os.path.join(ROOT, "data", "sample_claims.json"))
     q = sub.add_parser("query"); q.add_argument("name", choices=QUERIES)
+    b = sub.add_parser("blast"); b.add_argument("claim")
     sub.add_parser("report")
     a = sub.add_parser("add-claim"); a.add_argument("id"); a.add_argument("text")
     a.add_argument("--by", required=True); a.add_argument("--label", required=True, choices=sorted(LABELS))
@@ -276,11 +304,15 @@ def main():
             load(args.json)
         elif args.cmd == "query":
             show(args.name, run_query(args.name))
+        elif args.cmd == "blast":
+            show(f"blast radius of {args.claim}", blast(args.claim))
         elif args.cmd == "report":
             conn = connect(read_only=True)
             try:
                 for n in QUERIES:
                     show(n, run_query(n, conn))
+                for w in wrong_claims(conn):
+                    show(f"blast radius of {w}", blast(w, conn))
             finally:
                 conn.close()
         elif args.cmd == "add-claim":

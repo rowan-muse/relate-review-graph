@@ -1,4 +1,4 @@
-"""Integration tests: the five queries on the sample record and on edge-case fixtures,
+"""Integration tests: the six questions (five queries plus blast radius) on the sample record and on edge-case fixtures,
 plus the write-side guards (bad references, phantom reviewers, verdict IDs, safe rebuilds).
 
 Run from the repo root:  python -m unittest discover -s tests -v
@@ -102,6 +102,40 @@ class SampleRecord(unittest.TestCase):
         c16 = [r for r in self.q("at_risk") if r["claim"] == "C16"][0]
         self.assertEqual(c16["all_rests_on"], ["C8", "C2"], "nearest wrong root first")
 
+    def test_at_risk_all_chains(self):
+        c16 = [r for r in self.q("at_risk") if r["claim"] == "C16"][0]
+        self.assertEqual(c16["all_chains"], ["C16 → C8", "C16 → C15 → C14 → C13 → C2"], "every route, shortest first")
+        c13 = [r for r in self.q("at_risk") if r["claim"] == "C13"][0]
+        self.assertEqual(c13["all_chains"], ["C13 → C2"])
+
+    def test_wrong_claims(self):
+        self.assertEqual(rg.wrong_claims(self.conn), ["C2", "C5", "C8", "C12"])
+
+    def blast(self, root):
+        return [(r["claim"], r["steps"], r["route_count"], r["routes"], r["also_rests_on"])
+                for r in rg.blast(root, self.conn)]
+
+    def test_blast_radius_c2(self):
+        self.assertEqual(self.blast("C2"), [
+            ("C13", 1, 1, ["C13 → C2"], []),
+            ("C14", 2, 1, ["C14 → C13 → C2"], []),
+            ("C15", 3, 1, ["C15 → C14 → C13 → C2"], []),
+            ("C16", 4, 1, ["C16 → C15 → C14 → C13 → C2"], ["C8"])])
+
+    def test_blast_radius_c8(self):
+        self.assertEqual(self.blast("C8"), [("C16", 1, 1, ["C16 → C8"], ["C2"])])
+
+    def test_blast_radius_c5_is_empty(self):
+        # C5 was replaced by C6, but nothing rests on C5.
+        self.assertEqual(self.blast("C5"), [])
+
+    def test_blast_refuses_junk_ids(self):
+        for junk in ["C3", "C99", "x", "", "C2' OR 1=1", "c2", "C2 ", "MATCH (n) DETACH DELETE n"]:
+            with self.assertRaises(rg.ReviewError, msg=repr(junk)):
+                rg.blast(junk, self.conn)
+        n = list(self.conn.execute("MATCH (n) RETURN count(n) AS n"))[0]["n"]
+        self.assertEqual(n, 37, "a refused pick changes nothing")
+
     def test_illustrative_claims_are_marked(self):
         rows = self.conn.execute("MATCH (c:Claim) WHERE c.illustrative RETURN c.id AS id ORDER BY id")
         self.assertEqual([r["id"] for r in rows], ["C14", "C15", "C16"])
@@ -158,6 +192,23 @@ class EdgeCases(unittest.TestCase):
         self.assertNotIn("X11", found)
         x10 = [r for r in rows if r["claim"] == "X10"][0]
         self.assertEqual(x10["chain"], " → ".join(f"X{i}" for i in range(10, -1, -1)))
+
+
+    def test_blast_radius_counts_converging_routes(self):
+        # X4 rests on refuted X1 by three routes; they must all be listed and counted.
+        data = fixture([claim("X1"), claim("X2", depends_on=["X1"]), claim("X3", depends_on=["X2"]),
+                        claim("X4", depends_on=["X1", "X2", "X3"])],
+                       [verdict("V1", "X1", "B", "refuted")])
+        conn = build(data)
+        try:
+            rows = rg.run_query("blast_radius", conn, {"root": "X1"})
+        finally:
+            conn.close()
+        x4 = [r for r in rows if r["claim"] == "X4"][0]
+        self.assertEqual(x4["route_count"], 3)
+        self.assertEqual(x4["routes"][0], "X4 → X1", "shortest route first")
+        self.assertEqual(sorted(x4["routes"]), sorted(["X4 → X1", "X4 → X2 → X1", "X4 → X3 → X2 → X1"]))
+        self.assertEqual(x4["steps"], 1)
 
 
 class WriteGuards(unittest.TestCase):

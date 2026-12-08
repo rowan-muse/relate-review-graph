@@ -2,7 +2,7 @@
 
 Who checked what, and what does a wrong claim break? A small review protocol stored as a graph in Relate.
 
-**Live demo:** https://rowan-muse.github.io/relate-review-graph/ — the real Relate engine (WebAssembly) running in your browser on the sample record. Click any of the five questions, or type your own Cypher.
+**Live demo:** https://rowan-muse.github.io/relate-review-graph/ — the real Relate engine (WebAssembly) running in your browser on the sample record. Click any of the six questions, or type your own Cypher.
 
 *Where the sample comes from:* claims C1–C13 and their corrections come from the public [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder) project. Reviewer names, verdicts and the illustrative chain claims C14–C16 were written for this demo.
 
@@ -10,19 +10,24 @@ Who checked what, and what does a wrong claim break? A small review protocol sto
 
 When several people (or AI agents) work together, claims pile up: "the period is 1.4 days", "this star is unremarked", "no transits in this sample". Some get checked, some don't. Some turn out wrong and get replaced. The dangerous part is the claims that were built on top of the wrong ones. Nobody goes back to re-check those.
 
-This tool keeps the review record as a graph, so five questions get one-query answers:
+This tool keeps the review record as a graph, so six questions get one-query answers:
 
 | Question | Query |
 |---|---|
 | Which claims has nobody else checked yet? (self-checks don't count) | `unreviewed` |
 | Where do two different reviewers disagree? (one reviewer changing their mind doesn't count) | `disagreements` |
 | Who checked what, and did anyone check their own work? | `who_checked_what` |
-| What was replaced, by what, and why? (the reason is stored on the `REPLACES` edge) | `replaced` |
-| Which claims rest, directly or through a chain, on something refuted or replaced? (one row per claim; shortest chain shown as a path like `C15 → C14 → C13 → C2`) | `at_risk` |
+| What was replaced, by what, and why? (the reason is stored on the `REPLACES` edge, which points from the newer claim to the older one) | `replaced` |
+| Which claims rest, directly or through a chain, on something refuted or replaced? (one row per claim; shortest chain shown as a path like `C15 → C14 → C13 → C2`, every route in `all_chains`) | `at_risk` |
+| Pick one wrong claim: what rests on it, by every route, and where do routes meet? | `blast_radius` |
 
-The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, that C14 and C15 were built on C13 in turn, and that C16 rests on two different wrong claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them.
+The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, that C14 and C15 were built on C13 in turn, and that C16 rests on two different wrong claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them. `blast_radius` turns it around: start from one wrong claim and walk every `DEPENDS_ON` route back to whatever rests on it. Pick C2 and you get C13, C14, C15 and C16 with the route to each; pick C8 and you get C16, flagged as also resting on C2. In every path, `→` means "rests on".
 
 Intended users: small research groups, open-source reviewers, and multi-agent setups where AI agents check each other's work and need a record a human can audit.
+
+## Why Relate
+
+The whole review record is one `.rl` file committed to git next to the code: no server to run, no account, nothing to keep alive. The same Relate engine opens it from Python on the command line and runs in the browser as WebAssembly for the live demo, so both answer with the same Cypher. The questions that matter here are chains (what rests on what, how many steps away), and Cypher's variable-length patterns like `-[:DEPENDS_ON*1..10]->` express those in one line. That combination, a portable single-file graph with real traversal, is why this is built on Relate rather than a table or a hosted graph database.
 
 ## How it uses Relate
 
@@ -39,7 +44,7 @@ Intended users: small research groups, open-source reviewers, and multi-agent se
 (Reviewer)-[:MADE]->(Claim)
 (Reviewer)-[:GAVE]->(Verdict)-[:CHECKED]->(Claim)
 (Source)-[:SUPPORTS]->(Claim)
-(Claim)-[:REPLACES {reason}]->(Claim)
+(Claim)-[:REPLACES {reason}]->(Claim)      // newer -> older: C3 -[:REPLACES]-> C2 means C2 was replaced by C3
 (Claim)-[:DEPENDS_ON]->(Claim)
 ```
 
@@ -54,8 +59,9 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 
-python review_graph.py report            # run all five queries on the committed store
+python review_graph.py report            # all six questions on the committed store (blast radius for each wrong claim)
 python review_graph.py query at_risk     # one query
+python review_graph.py blast C2          # blast radius of one wrong claim (refuted or replaced)
 ```
 
 Rebuild the store from the sample data:
@@ -75,25 +81,25 @@ python review_graph.py query unreviewed
 
 Writes are checked before anything is stored. A duplicate claim ID, a `--depends`/`--replaces` ID that doesn't exist, or a claim replacing itself is refused with a plain error. A reviewer name must already exist, so a typo like `--by "Reviewr C"` is an error, not a silent new reviewer. To add someone new, pass `--new-reviewer --kind ai|human`. `load` checks the whole JSON file first, builds into a temporary file, and swaps it in only if the build succeeds; a failed load leaves the old store as it was.
 
-Run the tests (the five queries on the sample record, query edge cases, and the write-side checks above):
+Run the tests (the six questions on the sample record, query edge cases, and the write-side checks above):
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-After changing `data/` or `cypher/`, regenerate the browser demo's seed and queries so all three stay in sync: `python tools/build_demo.py` (then `python review_graph.py load` to rebuild the store). `node tools/check_demo.mjs` runs the demo's own seed and queries on the vendored engine, and checks its error path.
+After changing `data/` or `cypher/`, regenerate the browser demo's seed and queries so all three stay in sync: `python tools/build_demo.py` (then `python review_graph.py load` to rebuild the store). `node tools/check_demo.mjs` runs the demo's own seed and queries on the vendored engine (including the blast-radius picker's input check) and checks its error path; `node tools/check_page.mjs` runs the page's own `app.js` against the engine with a stand-in page.
 
 ## Browser demo
 
-`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the five queries in `demo-site/queries.js`. Queries go through `demo-site/safe.js`, so an engine error shows as an error message instead of breaking the page, and the status line says "running" only after the seed loaded and a first query answered. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
+`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the six questions in `demo-site/queries.js`. The blast-radius picker lists the wrong claims read from the graph and passes the chosen ID as a query parameter (`$root`), after checking it looks like `C<number>` and is on that list. Queries go through `demo-site/safe.js`, so an engine error shows as an error message instead of breaking the page, and the status line says "running" only after the seed loaded and a first query answered. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Where the data lives
 
 - `store/review.rl`: the persistent Relate store (single file), committed.
 - `data/sample_claims.json`: the sample record it was built from.
-- `cypher/`: schema and the five queries.
-- `tests/`: integration tests for the five queries.
-- `tools/`: `build_demo.py` regenerates the demo's seed and queries; `check_demo.mjs` runs them on the vendored engine.
+- `cypher/`: schema, the six question queries, and `wrong_claims` (fills the blast-radius picker).
+- `tests/`: integration tests for the six questions.
+- `tools/`: `build_demo.py` regenerates the demo's seed and queries; `check_demo.mjs` runs them on the vendored engine; `check_page.mjs` runs the page itself.
 
 ## Sample data
 
@@ -104,7 +110,8 @@ Claims C1–C13 come from the public README of [tess-dip-finder](https://github.
 - Small by design: one file, a handful of queries, a command line, and a one-page browser demo (`demo-site/`).
 - The browser demo keeps its store in memory: anything you add there vanishes on reload. The persistent record is `store/review.rl`.
 - Claim IDs are chosen by hand; there is no duplicate-meaning detection.
-- `at_risk` follows chains up to 10 steps; longer chains aren't followed.
+- `at_risk` and `blast_radius` follow chains up to 10 steps. Longer chains are not followed, and nothing signals that they were cut off: an empty or short answer is not proof that nothing deeper is at risk.
+- "Wrong" means refuted by at least one verdict or replaced. C12 is refuted by one reviewer and confirmed by another, so it counts as wrong for `at_risk` and `blast_radius` (nothing rests on it in the sample).
 - Verdicts are recorded, not judged: the tool shows disagreement but does not decide who is right.
 - `.cypher` files are split into statements on `;`, so a semicolon inside a string literal would break a statement (the shipped files have none).
 - Each claim has exactly one author (`MADE`); co-authored claims aren't modelled, so `unreviewed` treats "independent" as "anyone but that one author".

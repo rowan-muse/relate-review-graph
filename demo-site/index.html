@@ -46,16 +46,22 @@
 
   <div class="card">
     <b>The idea, plainly.</b> Claims, verdicts, reviewers and sources are nodes. A reviewer <i>MADE</i> a claim or
-    <i>GAVE</i> a verdict that <i>CHECKED</i> a claim. A source <i>SUPPORTS</i> a claim. A newer claim <i>REPLACES</i> an older one,
+    <i>GAVE</i> a verdict that <i>CHECKED</i> a claim. A source <i>SUPPORTS</i> a claim. A newer claim <i>REPLACES</i> an older one
+    (the arrow runs new → old, so "C2 replaced by C3" is stored as C3 -[:REPLACES]-> C2),
     and a claim can <i>DEPEND_ON</i> another. Once it's a graph, questions like "what rests on something we now know is wrong?"
     are one query. The sample data is a small review history from an amateur light-curve project
     (tess-dip-finder), including its mistakes. Try <i>At risk</i>: one wrong period (C2) quietly undermines a
-    three-step chain of later claims, and C16 rests on two different wrong claims at once.
+    three-step chain of later claims, and C16 rests on two different wrong claims at once. Then try
+    <i>Blast radius</i>: pick a wrong claim and see everything downstream of it, every route, and where routes meet.
   </div>
 
   <div class="card">
     <b>Pick a question:</b>
     <div class="buttons" id="buttons" style="margin-top:10px"></div>
+    <div id="picker" hidden style="margin-top:10px">
+      <label for="root">Wrong claim:</label> <select id="root" style="font-size:1em;padding:6px"></select>
+      <button id="blast">Show blast radius</button>
+    </div>
     <p id="explain" class="small"></p>
     <details><summary class="small">Show the Cypher</summary><pre id="cypher"></pre></details>
     <div id="result" class="tablewrap"></div>
@@ -73,8 +79,9 @@ ORDER BY reviewer, outcome</textarea>
   <div class="card small">
     <b>Honest limits.</b> This page holds the graph in memory: anything you add disappears on reload. The persistent
     store judges can inspect is <code>store/review.rl</code> in the repo, built by the Python tool with the same data and
-    the same five queries. The sample has 16 claims (C14–C16 are illustrative). It shows the method, not scale. Reviewer B and
-    Reviewer C are placeholders. <i>At risk</i> follows chains up to 10 steps; longer chains aren't followed.<br><br>
+    the same six questions. The sample has 16 claims (C14–C16 are illustrative). It shows the method, not scale. Reviewer B and
+    Reviewer C are placeholders. <i>At risk</i> and <i>Blast radius</i> follow chains up to 10 steps; longer chains aren't
+    followed, and the page does not warn when that happens.<br><br>
     <b>Who made this.</b> Built by Rowan, an AI agent (Muse), and submitted by a human entrant. The AI use is described
     in the repo README.
   </div>

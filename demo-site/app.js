@@ -1,8 +1,8 @@
 // Review Graph demo: loads seed.cypher into the in-browser Relate engine
-// and runs the five review queries. Everything is local files, no CDN.
+// and runs the six review questions. Everything is local files, no CDN.
 import init, { RelateDb } from "./vendor/relate.js";
 import { QUERIES } from "./queries.js";
-import { safeRun, scalar } from "./safe.js";
+import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js";
 
 const $ = (id) => document.getElementById(id);
 const LABELS = {
@@ -11,8 +11,10 @@ const LABELS = {
   who_checked_what: "Who checked what",
   replaced: "Replaced claims",
   at_risk: "At risk: rests on a wrong claim",
+  blast_radius: "Blast radius of one wrong claim",
 };
-let db, seed, current = null;
+const HELPERS = new Set(["wrong_claims"]); // used by the page, not shown as a question
+let db, seed, current = null, wrong = [];
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -54,7 +56,17 @@ function render(target, env) {
 }
 
 // Every query goes through safeRun, so an engine error becomes an error envelope, never a crash.
-const run = (q) => safeRun(db, q);
+const run = (q, params) => safeRun(db, q, params);
+
+// The wrong claims (refuted or replaced), read from the graph, for the blast-radius picker.
+function refreshWrong() {
+  const env = run(QUERIES.wrong_claims.cypher);
+  wrong = env.error ? [] : toTable(env).rows.map((r) => String(cell(r[0]))).sort(byClaimNumber);
+  const sel = $("root");
+  const keep = sel.value;
+  sel.innerHTML = wrong.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join("");
+  sel.value = wrong.includes(keep) ? keep : (wrong[0] ?? "");
+}
 
 // Load the sample record and refresh the stats line. Returns the number of failed seed statements.
 function loadSeed() {
@@ -76,8 +88,24 @@ function showQuery(name) {
   document.querySelectorAll("#buttons button").forEach((b) => b.classList.toggle("active", b.dataset.q === name));
   $("explain").textContent = QUERIES[name].explain;
   $("cypher").textContent = QUERIES[name].cypher;
+  $("picker").hidden = name !== "blast_radius";
+  if (name === "blast_radius") return showBlast();
   const env = run(QUERIES[name].cypher);
   render($("result"), env);
+  return env;
+}
+
+function showBlast() {
+  const root = pickRoot($("root").value, wrong);
+  if (!root) {
+    $("result").innerHTML = `<p class="err">Pick one of the wrong claims from the list.</p>`;
+    return { error: { message: "no valid claim picked" } };
+  }
+  const env = run(QUERIES.blast_radius.cypher, { root });
+  render($("result"), env);
+  if (!env.error && !(env.rows || []).length) {
+    $("result").insertAdjacentHTML("beforeend", `<p class="small">Nothing rests on ${esc(root)}.</p>`);
+  }
   return env;
 }
 
@@ -87,7 +115,11 @@ async function main() {
     seed = await (await fetch("seed.cypher")).text();
     db = new RelateDb();
     const errs = loadSeed();
+    refreshWrong();
+    $("blast").onclick = () => showQuery("blast_radius");
+    $("root").onchange = () => showQuery("blast_radius");
     for (const name of Object.keys(QUERIES)) {
+      if (HELPERS.has(name)) continue;
       const b = document.createElement("button");
       b.textContent = LABELS[name] || name;
       b.dataset.q = name;
@@ -98,6 +130,7 @@ async function main() {
     $("reset").onclick = () => {
       try { db.reset(); } catch (err) { /* loadSeed below reports what is left */ }
       const bad = loadSeed();
+      refreshWrong();
       $("freeResult").innerHTML = bad
         ? `<p class="err">Sample data reloaded, but ${bad} seed statement${bad === 1 ? "" : "s"} failed.</p>`
         : "<p class='small'>Sample data reloaded.</p>";

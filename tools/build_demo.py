@@ -10,7 +10,8 @@ command line and the tests all use the same record and the same Cypher.
 import json, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-QUERIES = ["unreviewed", "disagreements", "who_checked_what", "replaced", "at_risk"]
+QUERIES = ["unreviewed", "disagreements", "who_checked_what", "replaced", "at_risk",
+           "blast_radius", "wrong_claims"]
 
 
 def q(s):
