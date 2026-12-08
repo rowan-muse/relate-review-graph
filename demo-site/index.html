@@ -22,13 +22,16 @@
   pre,textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
   pre{background:#f1f3ef;padding:10px;border-radius:6px;overflow-x:auto;white-space:pre-wrap}
   textarea{width:100%;min-height:110px;padding:8px;border-radius:6px;border:1px solid #c8cdc5}
-  .tablewrap{overflow-x:auto}
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .swipe{display:none;margin:4px 0 0}
+  @media (max-width:700px){.swipe{display:block}}
   table{border-collapse:collapse;width:100%;font-size:.9em}
   th,td{border:1px solid #d9ddd6;padding:6px 8px;text-align:left;vertical-align:top}
   th{background:#eef1ec}
   .count{font-weight:700}
   .small{font-size:.85em;color:#4b5650}
-  .graph{margin-top:12px;overflow-x:auto}
+  .graph{margin-top:12px}
+  .graph .gscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .graph .gcap,.graph .gleg{margin:4px 0}
 </style>
 </head>
@@ -68,7 +71,7 @@
     </div>
     <p id="explain" class="small"></p>
     <details><summary class="small">Show the Cypher</summary><pre id="cypher"></pre></details>
-    <div id="result" class="tablewrap"></div>
+    <div id="result"></div>
   </div>
 
   <div class="card">
@@ -77,7 +80,7 @@
 RETURN r.name AS reviewer, v.outcome AS outcome, count(*) AS n
 ORDER BY reviewer, outcome</textarea>
     <div style="margin-top:8px"><button id="run">Run</button> <button id="reset">Reset sample data</button></div>
-    <div id="freeResult" class="tablewrap"></div>
+    <div id="freeResult"></div>
   </div>
 
   <div class="card small">
@@ -91,6 +94,6 @@ ORDER BY reviewer, outcome</textarea>
     in the repo README.
   </div>
 </main>
-<script type="module" src="app.js?v=20261207b"></script>
+<script type="module" src="app.js?v=20261208a"></script>
 </body>
 </html>
