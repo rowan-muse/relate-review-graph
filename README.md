@@ -67,20 +67,23 @@ Add your own record:
 ```bash
 python review_graph.py add-claim C14 "The flare lasted under an hour." --by Rowan --label inferred --depends C4
 python review_graph.py check C14 --by "Reviewer C" --outcome unclear --note "Cadence is 2 minutes; edges are fuzzy."
+python review_graph.py check C14 --by "Reviewer D" --new-reviewer --kind human --outcome confirmed
 python review_graph.py query unreviewed
 ```
 
-Run the tests (the five queries on the sample record, plus edge cases):
+Writes are checked before anything is stored. A duplicate claim ID, a `--depends`/`--replaces` ID that doesn't exist, or a claim replacing itself is refused with a plain error. A reviewer name must already exist, so a typo like `--by "Reviewr C"` is an error, not a silent new reviewer. To add someone new, pass `--new-reviewer --kind ai|human`. `load` checks the whole JSON file first, builds into a temporary file, and swaps it in only if the build succeeds; a failed load leaves the old store as it was.
+
+Run the tests (the five queries on the sample record, query edge cases, and the write-side checks above):
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-After changing `data/` or `cypher/`, regenerate the browser demo's seed and queries so all three stay in sync: `python tools/build_demo.py` (then `python review_graph.py load` to rebuild the store). `node tools/check_demo.mjs` runs the demo's own seed and queries on the vendored engine.
+After changing `data/` or `cypher/`, regenerate the browser demo's seed and queries so all three stay in sync: `python tools/build_demo.py` (then `python review_graph.py load` to rebuild the store). `node tools/check_demo.mjs` runs the demo's own seed and queries on the vendored engine, and checks its error path.
 
 ## Browser demo
 
-`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the five queries in `demo-site/queries.js`. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
+`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the five queries in `demo-site/queries.js`. Queries go through `demo-site/safe.js`, so an engine error shows as an error message instead of breaking the page, and the status line says "running" only after the seed loaded and a first query answered. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Where the data lives
 
@@ -101,6 +104,7 @@ The sample claims come from the public README of [tess-dip-finder](https://githu
 - Claim IDs are chosen by hand; there is no duplicate-meaning detection.
 - `at_risk` follows chains up to 5 steps.
 - Verdicts are recorded, not judged: the tool shows disagreement but does not decide who is right.
+- `.cypher` files are split into statements on `;`, so a semicolon inside a string literal would break a statement (the shipped files have none).
 - Each claim has exactly one author (`MADE`); co-authored claims aren't modelled, so `unreviewed` treats "independent" as "anyone but that one author".
 
 ## AI use

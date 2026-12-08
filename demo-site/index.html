@@ -57,7 +57,7 @@
   </div>
 
   <div class="card">
-    <b>Try your own Cypher</b> <span class="small">(writes work too, but only in this tab; reload to reset)</span>
+    <b>Try your own Cypher</b> <span class="small">(writes work too: edits stay in your browser; Reset restores the sample)</span>
     <textarea id="free">MATCH (r:Reviewer)-[:GAVE]->(v:Verdict)
 RETURN r.name AS reviewer, v.outcome AS outcome, count(*) AS n
 ORDER BY reviewer, outcome</textarea>

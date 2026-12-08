@@ -1,20 +1,42 @@
-"""Integration tests: run the five queries on the sample record and on small edge-case fixtures.
+"""Integration tests: the five queries on the sample record and on edge-case fixtures,
+plus the write-side guards (bad references, phantom reviewers, verdict IDs, safe rebuilds).
 
 Run from the repo root:  python -m unittest discover -s tests -v
-Needs only relate-db (see requirements.txt). Each test builds its own temporary store.
+Needs only relate-db (see requirements.txt). Each test builds its own temporary store;
+all temporary folders are removed when the tests finish.
 """
-import json, os, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import review_graph as rg  # noqa: E402
 
 
+_TMP = []
+
+
+def tmpdir():
+    d = tempfile.mkdtemp()
+    _TMP.append(d)
+    return d
+
+
+def tearDownModule():
+    for d in _TMP:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def write_fixture(data, d=None):
+    d = d or tmpdir()
+    path, store = os.path.join(d, "fixture.json"), os.path.join(d, "store", "t.rl")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    return path, store
+
+
 def build(data):
     """Load a fixture dict into a fresh temporary store and return an open connection."""
-    d = tempfile.mkdtemp()
-    path, store = os.path.join(d, "fixture.json"), os.path.join(d, "store", "t.rl")
-    json.dump(data, open(path, "w"))
+    path, store = write_fixture(data)
     rg.load(path, store=store, quiet=True)
     return rg.connect(store=store)
 
@@ -35,7 +57,8 @@ def verdict(vid, cid, by, outcome, note="n"):
 class SampleRecord(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.conn = build(json.load(open(os.path.join(ROOT, "data", "sample_claims.json"))))
+        with open(os.path.join(ROOT, "data", "sample_claims.json"), encoding="utf-8") as f:
+            cls.conn = build(json.load(f))
 
     @classmethod
     def tearDownClass(cls):
@@ -111,6 +134,124 @@ class EdgeCases(unittest.TestCase):
         self.assertEqual([r["claim"] for r in rows], ["X2", "X3", "X4"])
         x4 = rows[2]
         self.assertEqual(x4["chain"], ["X4", "X1"], "shortest chain first")
+
+
+class WriteGuards(unittest.TestCase):
+    """add_claim / add_verdict refuse bad records before writing anything."""
+
+    def setUp(self):
+        self.conn = build(fixture([claim("X1"), claim("X2")], [verdict("V1", "X1", "B", "confirmed")]))
+        self.addCleanup(self.conn.close)
+
+    def count(self, pattern):
+        return list(self.conn.execute(f"MATCH {pattern} RETURN count(*) AS n"))[0]["n"]
+
+    def snapshot(self):
+        return (self.count("(n)"), self.count("()-[r]->()"))
+
+    def refused(self, fn, *args, match):
+        before = self.snapshot()
+        with self.assertRaisesRegex(rg.ReviewError, match):
+            fn(self.conn, *args)
+        self.assertEqual(self.snapshot(), before, "nothing may be written when a record is refused")
+
+    def test_duplicate_claim_id(self):
+        self.refused(rg.add_claim, claim("X1"), match="already exists")
+
+    def test_missing_dependency(self):
+        self.refused(rg.add_claim, claim("X3", depends_on=["X1", "NOPE"]), match="NOPE")
+
+    def test_missing_replaced_claim(self):
+        self.refused(rg.add_claim, claim("X3", replaces="NOPE"), match="NOPE")
+
+    def test_missing_source(self):
+        self.refused(rg.add_claim, claim("X3", sources=["S9"]), match="S9")
+
+    def test_self_replace(self):
+        self.refused(rg.add_claim, claim("X3", replaces="X3"), match="replace itself")
+
+    def test_unknown_claim_author_is_refused(self):
+        self.refused(rg.add_claim, claim("X3", by="Reviewr B"), match="no reviewer 'Reviewr B'")
+
+    def test_unknown_verdict_reviewer_is_refused(self):
+        self.refused(rg.add_verdict, verdict("V2", "X1", "Reviewr B", "refuted"), match="--new-reviewer")
+
+    def test_verdict_on_missing_claim(self):
+        self.refused(rg.add_verdict, verdict("V2", "NOPE", "B", "refuted"), match="no claim")
+
+    def test_new_reviewer_needs_kind_and_gets_it(self):
+        rg.add_verdict(self.conn, verdict("V2", "X1", "D", "refuted"), new_kind="human")
+        kind = list(self.conn.execute("MATCH (r:Reviewer {name: 'D'}) RETURN r.kind AS k"))
+        self.assertEqual([r["k"] for r in kind], ["human"])
+
+    def test_good_claim_is_written(self):
+        rg.add_claim(self.conn, claim("X3", depends_on=["X1"], replaces="X2", replace_reason="better"))
+        self.assertEqual(self.count("(:Claim {id: 'X3'})-[:DEPENDS_ON]->(:Claim {id: 'X1'})"), 1)
+        self.assertEqual(self.count("(:Claim {id: 'X3'})-[:REPLACES]->(:Claim {id: 'X2'})"), 1)
+
+
+class VerdictIds(unittest.TestCase):
+    def test_next_id_follows_the_highest_not_the_count(self):
+        conn = build(fixture([claim("X1")], [verdict("V1", "X1", "B", "confirmed"),
+                                             verdict("V5", "X1", "C", "confirmed")]))
+        try:
+            self.assertEqual(rg.next_verdict_id(conn), "V6")
+            conn.execute("MATCH (v:Verdict {id: 'V1'}) DETACH DELETE v")
+            self.assertEqual(rg.next_verdict_id(conn), "V6", "count+1 would give V2 here, or collide")
+        finally:
+            conn.close()
+
+    def test_first_id(self):
+        conn = build(fixture([claim("X1")], []))
+        try:
+            self.assertEqual(rg.next_verdict_id(conn), "V1")
+        finally:
+            conn.close()
+
+
+class SafeLoad(unittest.TestCase):
+    """load() validates the whole record and only replaces the store when the build succeeds."""
+
+    def good_store(self):
+        path, store = write_fixture(fixture([claim("X1")], [verdict("V1", "X1", "B", "confirmed")]))
+        rg.load(path, store=store, quiet=True)
+        return os.path.dirname(path), store
+
+    def claim_ids(self, store):
+        conn = rg.connect(read_only=True, store=store)
+        try:
+            return sorted(r["id"] for r in conn.execute("MATCH (c:Claim) RETURN c.id AS id"))
+        finally:
+            conn.close()
+
+    def test_bad_record_leaves_old_store_untouched(self):
+        d, store = self.good_store()
+        bad = [fixture([claim("Y1"), claim("Y1")], []),                          # duplicate ID
+               fixture([claim("Y1", depends_on=["NOPE"])], []),                  # dangling dependency
+               fixture([claim("Y1", by="Nobody")], []),                          # unknown author
+               fixture([claim("Y1")], [verdict("V1", "Y1", "Nobody", "refuted")]),  # unknown reviewer
+               fixture([claim("Y1", replaces="Y1")], [])]                        # self-replace
+        for data in bad:
+            path, _ = write_fixture(data, tmpdir())
+            with self.assertRaises(rg.ReviewError):
+                rg.load(path, store=store, quiet=True)
+            self.assertEqual(self.claim_ids(store), ["X1"])
+
+    def test_failure_during_build_leaves_old_store_untouched(self):
+        d, store = self.good_store()
+        data = fixture([claim("Y1")], [{**verdict("V1", "Y1", "B", "confirmed"), "outcome": "maybe"}])
+        path, _ = write_fixture(data, tmpdir())
+        with self.assertRaises(rg.ReviewError):  # caught inside the build, after writes began
+            rg.load(path, store=store, quiet=True)
+        self.assertEqual(self.claim_ids(store), ["X1"])
+        self.assertEqual(os.listdir(os.path.dirname(store)), ["t.rl"], "no temp files left behind")
+
+    def test_successful_load_replaces_store_and_cleans_up(self):
+        d, store = self.good_store()
+        path, _ = write_fixture(fixture([claim("Y1"), claim("Y2")], []), tmpdir())
+        rg.load(path, store=store, quiet=True)
+        self.assertEqual(self.claim_ids(store), ["Y1", "Y2"])
+        self.assertEqual(os.listdir(os.path.dirname(store)), ["t.rl"], "no temp files left behind")
 
 
 if __name__ == "__main__":

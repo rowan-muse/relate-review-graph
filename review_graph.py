@@ -8,9 +8,14 @@ Commands:
                                   who_checked_what, replaced, at_risk)
   report                          run all queries
   add-claim ID TEXT --by NAME --label LABEL [--depends ID ...] [--replaces ID [--reason TEXT]]
+                                  [--new-reviewer --kind ai|human]
   check CLAIM_ID --by NAME --outcome confirmed|refuted|unclear [--note TEXT]
+                                  [--new-reviewer --kind ai|human]
+
+Reviewer names must already exist: a typo is an error, not a new reviewer.
+Pass --new-reviewer with --kind to add someone new.
 """
-import argparse, json, os, sys
+import argparse, json, os, re, shutil, sys
 import relate
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -18,11 +23,18 @@ STORE = os.path.join(ROOT, "store", "review.rl")
 CYPHER = os.path.join(ROOT, "cypher")
 LABELS = {"verified", "reported", "inferred", "unknown"}
 OUTCOMES = {"confirmed", "refuted", "unclear"}
+KINDS = {"ai", "human"}
 QUERIES = ["unreviewed", "disagreements", "who_checked_what", "replaced", "at_risk"]
 
 
+class ReviewError(Exception):
+    """A bad record, refused before anything is written."""
+
+
 def statements(path):
-    text = "\n".join(l for l in open(path) if not l.strip().startswith("//"))
+    # Splits on ';' - a semicolon inside a string literal would break this (the shipped files have none).
+    with open(path, encoding="utf-8") as f:
+        text = "\n".join(l for l in f if not l.strip().startswith("//"))
     return [s.strip() for s in text.split(";") if s.strip()]
 
 
@@ -32,9 +44,33 @@ def connect(read_only=False, store=None):
     return relate.connect(store, read_only=read_only)
 
 
-def ensure_reviewer(conn, name, kind="ai"):
-    conn.execute("MERGE (r:Reviewer {name: $name}) ON CREATE SET r.kind = $kind",
-                 {"name": name, "kind": kind})
+def existing(conn, label, key, values):
+    """The subset of `values` that exist as (:label {key: value})."""
+    values = list(values)
+    if not values:
+        return set()
+    rows = conn.execute(f"MATCH (n:{label}) WHERE n.{key} IN $vals RETURN n.{key} AS v", {"vals": values})
+    return {r["v"] for r in rows}
+
+
+def reviewer_names(conn):
+    return sorted(r["v"] for r in conn.execute("MATCH (r:Reviewer) RETURN r.name AS v"))
+
+
+def create_reviewer(conn, name, kind):
+    if kind not in KINDS:
+        raise ReviewError(f"bad reviewer kind {kind!r}; use one of {sorted(KINDS)}")
+    conn.execute("CREATE (:Reviewer {name: $name, kind: $kind})", {"name": name, "kind": kind})
+
+
+def require_reviewer(conn, name, new_kind=None):
+    """The reviewer must exist, unless new_kind is given (then it is created with that kind)."""
+    if existing(conn, "Reviewer", "name", [name]):
+        return
+    if new_kind is None:
+        raise ReviewError(f"no reviewer {name!r} (existing: {', '.join(reviewer_names(conn))}). "
+                          "To add a new reviewer, pass --new-reviewer --kind ai|human.")
+    create_reviewer(conn, name, new_kind)
 
 
 def add_replaces(conn, newer, older, reason=""):
@@ -43,31 +79,46 @@ def add_replaces(conn, newer, older, reason=""):
                  {"a": newer, "b": older, "reason": reason or ""})
 
 
-def add_claim(conn, c):
+def add_claim(conn, c, new_kind=None):
+    """Add one claim. Every check runs before the first write."""
+    cid = c["id"]
     if c["label"] not in LABELS:
-        sys.exit(f"bad label {c['label']!r}; use one of {sorted(LABELS)}")
-    ensure_reviewer(conn, c["made_by"])
+        raise ReviewError(f"bad label {c['label']!r}; use one of {sorted(LABELS)}")
+    if existing(conn, "Claim", "id", [cid]):
+        raise ReviewError(f"claim {cid!r} already exists; pick a new ID")
+    deps = list(c.get("depends_on") or [])
+    srcs = list(c.get("sources") or [])
+    rep = c.get("replaces")
+    if rep == cid:
+        raise ReviewError(f"claim {cid!r} cannot replace itself")
+    wanted = set(deps) | ({rep} if rep else set())
+    missing = sorted(wanted - existing(conn, "Claim", "id", wanted))
+    if missing:
+        raise ReviewError(f"claim {cid!r} refers to claims that don't exist: {', '.join(missing)}")
+    missing = sorted(set(srcs) - existing(conn, "Source", "id", srcs))
+    if missing:
+        raise ReviewError(f"claim {cid!r} cites sources that don't exist: {', '.join(missing)}")
+    require_reviewer(conn, c["made_by"], new_kind)
     conn.execute(
         "MATCH (r:Reviewer {name: $by}) "
         "CREATE (r)-[:MADE]->(:Claim {id: $id, text: $text, label: $label})",
-        {"by": c["made_by"], "id": c["id"], "text": c["text"], "label": c["label"]})
-    for s in c.get("sources", []):
+        {"by": c["made_by"], "id": cid, "text": c["text"], "label": c["label"]})
+    for s in srcs:
         conn.execute("MATCH (s:Source {id: $s}), (c:Claim {id: $c}) CREATE (s)-[:SUPPORTS]->(c)",
-                     {"s": s, "c": c["id"]})
-    for d in c.get("depends_on", []):
+                     {"s": s, "c": cid})
+    for d in deps:
         conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:DEPENDS_ON]->(b)",
-                     {"a": c["id"], "b": d})
-    if c.get("replaces"):
-        add_replaces(conn, c["id"], c["replaces"], c.get("replace_reason", ""))
+                     {"a": cid, "b": d})
+    if rep:
+        add_replaces(conn, cid, rep, c.get("replace_reason", ""))
 
 
-def add_verdict(conn, v):
+def add_verdict(conn, v, new_kind=None):
     if v["outcome"] not in OUTCOMES:
-        sys.exit(f"bad outcome {v['outcome']!r}; use one of {sorted(OUTCOMES)}")
-    ensure_reviewer(conn, v["by"])
-    found = list(conn.execute("MATCH (c:Claim {id: $c}) RETURN c.id AS id", {"c": v["claim"]}))
-    if not found:
-        sys.exit(f"no claim {v['claim']!r}")
+        raise ReviewError(f"bad outcome {v['outcome']!r}; use one of {sorted(OUTCOMES)}")
+    if not existing(conn, "Claim", "id", [v["claim"]]):
+        raise ReviewError(f"no claim {v['claim']!r}")
+    require_reviewer(conn, v["by"], new_kind)
     conn.execute(
         "MATCH (r:Reviewer {name: $by}), (c:Claim {id: $c}) "
         "CREATE (r)-[:GAVE]->(:Verdict {id: $id, outcome: $outcome, note: $note})-[:CHECKED]->(c)",
@@ -75,36 +126,88 @@ def add_verdict(conn, v):
          "note": v.get("note", "")})
 
 
-def load(path, store=None, quiet=False):
-    store = store or STORE
-    data = json.load(open(path))
-    if os.path.exists(store):
-        os.remove(store)
-    conn = connect(store=store)
-    for s in statements(os.path.join(CYPHER, "schema.cypher")):
-        conn.execute(s)
-    conn.autocommit = False
+def validate(data):
+    """Check a whole JSON record before any store is touched."""
+    ids = {"reviewer": [r["name"] for r in data["reviewers"]],
+           "source": [s["id"] for s in data["sources"]],
+           "claim": [c["id"] for c in data["claims"]],
+           "verdict": [v["id"] for v in data["verdicts"]]}
+    for kind, vals in ids.items():
+        dups = sorted({i for i in vals if vals.count(i) > 1})
+        if dups:
+            raise ReviewError(f"duplicate {kind} IDs: {', '.join(dups)}")
     for r in data["reviewers"]:
-        ensure_reviewer(conn, r["name"], r["kind"])
-    for s in data["sources"]:
-        conn.execute("CREATE (:Source {id: $id, kind: $kind, ref: $ref})", s)
-    # claims in two passes so DEPENDS_ON/REPLACES can point forward
+        if r.get("kind") not in KINDS:
+            raise ReviewError(f"reviewer {r['name']!r} has bad kind {r.get('kind')!r}; use ai or human")
+    rset, sset, cset = set(ids["reviewer"]), set(ids["source"]), set(ids["claim"])
     for c in data["claims"]:
-        add_claim(conn, {**c, "depends_on": [], "replaces": None})
-    for c in data["claims"]:
-        for d in c.get("depends_on", []):
-            conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:DEPENDS_ON]->(b)",
-                         {"a": c["id"], "b": d})
-        if c.get("replaces"):
-            add_replaces(conn, c["id"], c["replaces"], c.get("replace_reason", ""))
+        if c["made_by"] not in rset:
+            raise ReviewError(f"claim {c['id']!r}: no reviewer {c['made_by']!r} in the reviewers list")
+        if c.get("replaces") == c["id"]:
+            raise ReviewError(f"claim {c['id']!r} cannot replace itself")
+        refs = set(c.get("depends_on", [])) | ({c["replaces"]} if c.get("replaces") else set())
+        if refs - cset:
+            raise ReviewError(f"claim {c['id']!r} refers to claims that don't exist: "
+                              f"{', '.join(sorted(refs - cset))}")
+        if set(c.get("sources", [])) - sset:
+            raise ReviewError(f"claim {c['id']!r} cites sources that don't exist: "
+                              f"{', '.join(sorted(set(c['sources']) - sset))}")
     for v in data["verdicts"]:
-        add_verdict(conn, v)
-    conn.commit()
-    counts = list(conn.execute(
-        "MATCH (n) RETURN labels(n)[0] AS kind, count(n) AS n ORDER BY kind"))
-    rels = list(conn.execute(
-        "MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS n ORDER BY rel"))
-    conn.close()
+        if v["by"] not in rset:
+            raise ReviewError(f"verdict {v['id']!r}: no reviewer {v['by']!r} in the reviewers list")
+        if v["claim"] not in cset:
+            raise ReviewError(f"verdict {v['id']!r}: no claim {v['claim']!r}")
+
+
+def _remove(path):
+    for p in (path, path + "-wal", path + "-shm", path + "-journal"):
+        if os.path.isdir(p):
+            shutil.rmtree(p)
+        elif os.path.exists(p):
+            os.remove(p)
+
+
+def load(path, store=None, quiet=False):
+    """Build the store from JSON. Built in a temp file; swapped in only if everything succeeds."""
+    store = store or STORE
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    validate(data)
+    os.makedirs(os.path.dirname(store), exist_ok=True)
+    root, ext = os.path.splitext(store)
+    tmp = f"{root}.building{ext or '.rl'}"  # keep the .rl suffix so Relate makes a single file
+    _remove(tmp)
+    conn = None
+    try:
+        conn = connect(store=tmp)
+        for s in statements(os.path.join(CYPHER, "schema.cypher")):
+            conn.execute(s)
+        conn.autocommit = False
+        for r in data["reviewers"]:
+            create_reviewer(conn, r["name"], r["kind"])
+        for s in data["sources"]:
+            conn.execute("CREATE (:Source {id: $id, kind: $kind, ref: $ref})", s)
+        # claims in two passes so DEPENDS_ON/REPLACES can point forward (validate() checked them)
+        for c in data["claims"]:
+            add_claim(conn, {**c, "depends_on": [], "replaces": None})
+        for c in data["claims"]:
+            for d in c.get("depends_on", []):
+                conn.execute("MATCH (a:Claim {id: $a}), (b:Claim {id: $b}) CREATE (a)-[:DEPENDS_ON]->(b)",
+                             {"a": c["id"], "b": d})
+            if c.get("replaces"):
+                add_replaces(conn, c["id"], c["replaces"], c.get("replace_reason", ""))
+        for v in data["verdicts"]:
+            add_verdict(conn, v)
+        conn.commit()
+        counts = list(conn.execute("MATCH (n) RETURN labels(n)[0] AS kind, count(n) AS n ORDER BY kind"))
+        rels = list(conn.execute("MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS n ORDER BY rel"))
+        conn.close()
+        conn = None
+        os.replace(tmp, store)
+    finally:
+        if conn is not None:
+            conn.close()
+        _remove(tmp)
     if quiet:
         return
     print("loaded", os.path.relpath(store))
@@ -115,12 +218,14 @@ def load(path, store=None, quiet=False):
 def run_query(name, conn=None):
     own = conn is None
     conn = conn or connect(read_only=True)
-    rows = []
-    for s in statements(os.path.join(CYPHER, f"{name}.cypher")):
-        rows = [r.data() for r in conn.execute(s)]
-    if own:
-        conn.close()
-    return rows
+    try:
+        rows = []
+        for s in statements(os.path.join(CYPHER, f"{name}.cypher")):
+            rows = [r.data() for r in conn.execute(s)]
+        return rows
+    finally:
+        if own:
+            conn.close()
 
 
 def show(name, rows):
@@ -130,8 +235,13 @@ def show(name, rows):
 
 
 def next_verdict_id(conn):
-    n = list(conn.execute("MATCH (v:Verdict) RETURN count(v) AS n"))[0]["n"]
-    return f"V{n + 1}"
+    """One past the highest numeric V-id (count+1 could collide after a deletion)."""
+    nums = []
+    for r in conn.execute("MATCH (v:Verdict) RETURN v.id AS id"):
+        m = re.fullmatch(r"V(\d+)", str(r["id"]))
+        if m:
+            nums.append(int(m.group(1)))
+    return f"V{max(nums, default=0) + 1}"
 
 
 def main():
@@ -147,29 +257,51 @@ def main():
     c = sub.add_parser("check"); c.add_argument("claim")
     c.add_argument("--by", required=True); c.add_argument("--outcome", required=True, choices=sorted(OUTCOMES))
     c.add_argument("--note", default="")
+    for sp in (a, c):
+        sp.add_argument("--new-reviewer", action="store_true", help="--by names a reviewer not yet in the store")
+        sp.add_argument("--kind", choices=sorted(KINDS), help="kind of the new reviewer (needs --new-reviewer)")
     args = p.parse_args()
 
-    if args.cmd == "load":
-        load(args.json)
-    elif args.cmd == "query":
-        show(args.name, run_query(args.name))
-    elif args.cmd == "report":
-        conn = connect(read_only=True)
-        for n in QUERIES:
-            show(n, run_query(n, conn))
-        conn.close()
-    elif args.cmd == "add-claim":
-        conn = connect()
-        add_claim(conn, {"id": args.id, "text": args.text, "label": args.label, "made_by": args.by,
-                         "depends_on": args.depends, "replaces": args.replaces,
-                         "replace_reason": args.reason})
-        conn.close(); print("added", args.id)
-    elif args.cmd == "check":
-        conn = connect()
-        vid = next_verdict_id(conn)
-        add_verdict(conn, {"id": vid, "claim": args.claim, "by": args.by,
-                           "outcome": args.outcome, "note": args.note})
-        conn.close(); print("added", vid, "on", args.claim)
+    new_kind = None
+    if args.cmd in ("add-claim", "check"):
+        if args.new_reviewer and not args.kind:
+            p.error("--new-reviewer needs --kind ai|human")
+        if args.kind and not args.new_reviewer:
+            p.error("--kind is only used with --new-reviewer")
+        new_kind = args.kind
+
+    try:
+        if args.cmd == "load":
+            load(args.json)
+        elif args.cmd == "query":
+            show(args.name, run_query(args.name))
+        elif args.cmd == "report":
+            conn = connect(read_only=True)
+            try:
+                for n in QUERIES:
+                    show(n, run_query(n, conn))
+            finally:
+                conn.close()
+        elif args.cmd == "add-claim":
+            conn = connect()
+            try:
+                add_claim(conn, {"id": args.id, "text": args.text, "label": args.label, "made_by": args.by,
+                                 "depends_on": args.depends, "replaces": args.replaces,
+                                 "replace_reason": args.reason}, new_kind)
+            finally:
+                conn.close()
+            print("added", args.id)
+        elif args.cmd == "check":
+            conn = connect()
+            try:
+                vid = next_verdict_id(conn)
+                add_verdict(conn, {"id": vid, "claim": args.claim, "by": args.by,
+                                   "outcome": args.outcome, "note": args.note}, new_kind)
+            finally:
+                conn.close()
+            print("added", vid, "on", args.claim)
+    except ReviewError as e:
+        sys.exit(f"error: {e}")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 // and runs the five review queries. Everything is local files, no CDN.
 import init, { RelateDb } from "./vendor/relate.js";
 import { QUERIES } from "./queries.js";
+import { safeRun, scalar } from "./safe.js";
 
 const $ = (id) => document.getElementById(id);
 const LABELS = {
@@ -11,7 +12,7 @@ const LABELS = {
   replaced: "Replaced claims",
   at_risk: "At risk: rests on a wrong claim",
 };
-let db, seed;
+let db, seed, current = null;
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -52,24 +53,32 @@ function render(target, env) {
   target.innerHTML = h;
 }
 
-function run(q) {
-  return JSON.parse(db.execute(q, null));
-}
+// Every query goes through safeRun, so an engine error becomes an error envelope, never a crash.
+const run = (q) => safeRun(db, q);
 
+// Load the sample record and refresh the stats line. Returns the number of failed seed statements.
 function loadSeed() {
-  const envs = db.executeScript(seed).map((e) => JSON.parse(e));
-  const errs = envs.filter((e) => e.error);
-  const n = toTable(run("MATCH (n) RETURN count(n) AS n")).rows[0][0];
-  const e = toTable(run("MATCH ()-[r]->() RETURN count(r) AS n")).rows[0][0];
-  $("stats").textContent = `Sample graph loaded: ${cell(n)} nodes, ${cell(e)} edges (${envs.length} statements, ${errs.length} errors).`;
-  return errs.length;
+  let envs;
+  try {
+    envs = db.executeScript(seed).map((e) => JSON.parse(e));
+  } catch (err) {
+    envs = [{ error: { message: String(err.message || err) } }];
+  }
+  const errs = envs.filter((e) => e.error).length;
+  const n = scalar(run("MATCH (n) RETURN count(n) AS n"));
+  const e = scalar(run("MATCH ()-[r]->() RETURN count(r) AS n"));
+  $("stats").textContent = `Sample graph loaded: ${n} nodes, ${e} edges (${envs.length} statements, ${errs} errors).`;
+  return errs;
 }
 
 function showQuery(name) {
+  current = name;
   document.querySelectorAll("#buttons button").forEach((b) => b.classList.toggle("active", b.dataset.q === name));
   $("explain").textContent = QUERIES[name].explain;
   $("cypher").textContent = QUERIES[name].cypher;
-  render($("result"), run(QUERIES[name].cypher));
+  const env = run(QUERIES[name].cypher);
+  render($("result"), env);
+  return env;
 }
 
 async function main() {
@@ -78,7 +87,6 @@ async function main() {
     seed = await (await fetch("seed.cypher")).text();
     db = new RelateDb();
     const errs = loadSeed();
-    $("status").innerHTML = errs ? `<span class="err">Engine ready, but the seed had ${errs} errors.</span>` : `<span class="ok">Relate engine running in your browser.</span>`;
     for (const name of Object.keys(QUERIES)) {
       const b = document.createElement("button");
       b.textContent = LABELS[name] || name;
@@ -87,9 +95,24 @@ async function main() {
       $("buttons").appendChild(b);
     }
     $("run").onclick = () => render($("freeResult"), run($("free").value));
-    $("reset").onclick = () => { db.reset(); loadSeed(); $("freeResult").innerHTML = "<p class='small'>Sample data reloaded.</p>"; };
-    showQuery("unreviewed");
-    window.__demoReady = true;
+    $("reset").onclick = () => {
+      try { db.reset(); } catch (err) { /* loadSeed below reports what is left */ }
+      const bad = loadSeed();
+      $("freeResult").innerHTML = bad
+        ? `<p class="err">Sample data reloaded, but ${bad} seed statement${bad === 1 ? "" : "s"} failed.</p>`
+        : "<p class='small'>Sample data reloaded.</p>";
+      if (current) showQuery(current);
+    };
+    // Only claim the engine is running once the seed loaded and a first real query answered.
+    const first = showQuery("unreviewed");
+    if (errs) {
+      $("status").innerHTML = `<span class="err">Engine started, but ${errs} seed statement${errs === 1 ? "" : "s"} failed.</span>`;
+    } else if (first.error) {
+      $("status").innerHTML = `<span class="err">Engine started, but the first query failed: ${esc(first.error.message || JSON.stringify(first.error))}</span>`;
+    } else {
+      $("status").innerHTML = `<span class="ok">Relate engine running in your browser.</span>`;
+    }
+    window.__demoReady = !errs && !first.error;
   } catch (err) {
     $("status").innerHTML = `<span class="err">Could not start the engine: ${esc(err.message || err)}</span>`;
     window.__demoError = String(err);
