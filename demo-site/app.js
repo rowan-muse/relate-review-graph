@@ -1,9 +1,9 @@
 // Review Graph demo: loads seed.cypher into the in-browser Relate engine
 // and runs the six review questions. Everything is local files, no CDN.
 import init, { RelateDb } from "./vendor/relate.js";
-import { QUERIES } from "./queries.js?v=20261208a";
-import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js?v=20261208a";
-import { blastSvg } from "./graph.js?v=20261208a";
+import { QUERIES } from "./queries.js?v=20261208b";
+import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js?v=20261208b";
+import { blastSvg } from "./graph.js?v=20261208b";
 
 const $ = (id) => document.getElementById(id);
 const LABELS = {
@@ -55,10 +55,22 @@ function render(target, env) {
     h += `<div class="tablewrap"><table><thead><tr>` + t.columns.map((c) => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
     h += t.rows.map((r) => "<tr>" + r.map((v) => `<td>${cell(v)}</td>`).join("") + "</tr>").join("");
     h += "</tbody></table></div>";
-    if (t.columns.length > 2) h += `<p class="small swipe">Swipe the table sideways for more columns →</p>`;
+    // Hint starts hidden; syncSwipe shows it only if this table is really wider than its box.
+    if (t.columns.length > 2) h += `<p class="small swipe" hidden>Swipe the table sideways for more columns →</p>`;
   }
   target.innerHTML = h;
   target.scrollLeft = 0; // belt and braces: a new result always starts at the left edge
+  syncSwipe(target);
+}
+
+// Show a table's swipe hint only when that table actually overflows its scroll box
+// (on most phones the table wraps to fit, so there is nothing to swipe).
+export function syncSwipe(target) {
+  if (!target || !target.querySelectorAll) return;
+  for (const w of target.querySelectorAll(".tablewrap")) {
+    const hint = w.nextElementSibling;
+    if (hint && hint.classList && hint.classList.contains("swipe")) hint.hidden = !(w.scrollWidth > w.clientWidth + 2);
+  }
 }
 
 // Every query goes through safeRun, so an engine error becomes an error envelope, never a crash.
@@ -156,6 +168,8 @@ async function main() {
       $("buttons").appendChild(b);
     }
     $("run").onclick = () => render($("freeResult"), run($("free").value));
+    // Re-check the swipe hints when the width changes (rotation, window resize).
+    window.addEventListener?.("resize", () => { syncSwipe($("result")); syncSwipe($("freeResult")); });
     $("reset").onclick = () => {
       try { db.reset(); } catch (err) { /* loadSeed below reports what is left */ }
       const bad = loadSeed();
