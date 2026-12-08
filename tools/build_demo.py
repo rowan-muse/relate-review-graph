@@ -11,7 +11,7 @@ import json, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUERIES = ["unreviewed", "disagreements", "who_checked_what", "replaced", "at_risk",
-           "blast_radius", "wrong_claims"]
+           "blast_radius", "flagged_claims", "at_risk_cutoff", "blast_cutoff"]
 
 
 def q(s):

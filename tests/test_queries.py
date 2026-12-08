@@ -108,8 +108,15 @@ class SampleRecord(unittest.TestCase):
         c13 = [r for r in self.q("at_risk") if r["claim"] == "C13"][0]
         self.assertEqual(c13["all_chains"], ["C13 → C2"])
 
-    def test_wrong_claims(self):
-        self.assertEqual(rg.wrong_claims(self.conn), ["C2", "C5", "C8", "C12"])
+    def test_flagged_claims(self):
+        # C12 is flagged though one reviewer confirmed it: flagged is not settled.
+        self.assertEqual(rg.flagged_claims(self.conn), ["C2", "C5", "C8", "C12"])
+        self.assertEqual(rg.wrong_claims(self.conn), rg.flagged_claims(self.conn), "old name still works")
+
+    def test_sample_gives_no_cutoff_warning(self):
+        self.assertFalse(rg.at_risk_cut_off(self.conn))
+        for root in rg.flagged_claims(self.conn):
+            self.assertFalse(rg.blast_cut_off(root, self.conn), root)
 
     def blast(self, root):
         return [(r["claim"], r["steps"], r["route_count"], r["routes"], r["also_rests_on"])
@@ -193,6 +200,41 @@ class EdgeCases(unittest.TestCase):
         x10 = [r for r in rows if r["claim"] == "X10"][0]
         self.assertEqual(x10["chain"], " → ".join(f"X{i}" for i in range(10, -1, -1)))
 
+
+    def chain_store(self, n):
+        # C100 is refuted; C101..C(100+n) each rest on the previous one.
+        claims = [claim("C100")] + [claim(f"C{100+i}", depends_on=[f"C{99+i}"]) for i in range(1, n + 1)]
+        conn = build(fixture(claims, [verdict("V1", "C100", "B", "refuted")]))
+        self.addCleanup(conn.close)
+        return conn
+
+    def test_twelve_step_chain_warns_cut_off(self):
+        conn = self.chain_store(12)
+        self.assertTrue(rg.at_risk_cut_off(conn))
+        self.assertTrue(rg.blast_cut_off("C100", conn))
+        self.assertNotIn("C112", {r["claim"] for r in rg.blast("C100", conn)}, "still capped at 10")
+
+    def test_ten_step_chain_does_not_warn(self):
+        conn = self.chain_store(10)
+        self.assertFalse(rg.at_risk_cut_off(conn))
+        self.assertFalse(rg.blast_cut_off("C100", conn))
+        self.assertIn("C110", {r["claim"] for r in rg.blast("C100", conn)})
+
+    def test_cli_prints_cutoff_warning(self):
+        import subprocess
+        d = tmpdir()
+        claims = [claim("C100")] + [claim(f"C{100+i}", depends_on=[f"C{99+i}"]) for i in range(1, 13)]
+        path, store = write_fixture(fixture(claims, [verdict("V1", "C100", "B", "refuted")]), d)
+        rg.load(path, store=store, quiet=True)
+        code = ("import sys, review_graph as rg; rg.STORE = sys.argv[1]; "
+                "sys.argv = ['review_graph.py'] + sys.argv[2:]; rg.main()")
+        for args in (["query", "at_risk"], ["blast", "C100"]):
+            out = subprocess.run([sys.executable, "-c", code, store, *args], cwd=ROOT,
+                                 capture_output=True, text=True, check=True).stdout
+            self.assertIn(rg.CUTOFF_WARNING, out, args)
+        out = subprocess.run([sys.executable, "review_graph.py", "blast", "C2"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        self.assertNotIn(rg.CUTOFF_WARNING, out, "sample store: no warning")
 
     def test_blast_radius_counts_converging_routes(self):
         # X4 rests on refuted X1 by three routes; they must all be listed and counted.

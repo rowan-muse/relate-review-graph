@@ -6,9 +6,9 @@ Commands:
   load [json]                     build the store from a JSON file (default: data/sample_claims.json)
   query <name>                    run cypher/<name>.cypher (unreviewed, disagreements,
                                   who_checked_what, replaced, at_risk)
-  blast CLAIM_ID                  blast radius: everything resting on one wrong claim
+  blast CLAIM_ID                  blast radius: everything resting on one flagged claim
                                   (refuted or replaced), every route, up to 10 steps
-  report                          run all queries, plus the blast radius of each wrong claim
+  report                          run all queries, plus the blast radius of each flagged claim
   add-claim ID TEXT --by NAME --label LABEL [--depends ID ...] [--replaces ID [--reason TEXT]]
                                   [--new-reviewer --kind ai|human]
   check CLAIM_ID --by NAME --outcome confirmed|refuted|unclear [--note TEXT]
@@ -235,21 +235,39 @@ def claim_number(cid):
     return int(cid[1:])
 
 
-def wrong_claims(conn=None):
-    """IDs of claims refuted by a verdict or replaced by a newer claim, in number order."""
-    return sorted((r["id"] for r in run_query("wrong_claims", conn)), key=claim_number)
+CUTOFF_WARNING = "Some chains reach the 10-step limit; results may be cut off."
+
+
+def flagged_claims(conn=None):
+    """IDs of flagged claims (refuted by at least one verdict, or replaced), in number order."""
+    return sorted((r["id"] for r in run_query("flagged_claims", conn)), key=claim_number)
+
+
+wrong_claims = flagged_claims  # older name, kept for scripts that used it
+
+
+def at_risk_cut_off(conn=None):
+    """True if some chain reaches the 10-step limit, so At risk may have missed something."""
+    rows = run_query("at_risk_cutoff", conn)
+    return bool(rows and rows[0]["cut_off"])
+
+
+def blast_cut_off(root, conn=None):
+    """True if the blast radius of root reaches the 10-step limit with more beyond it."""
+    rows = run_query("blast_cutoff", conn, {"root": root})
+    return bool(rows and rows[0]["cut_off"])
 
 
 def blast(root, conn=None):
-    """Everything resting on one wrong claim. The ID must look like C<number> and be a wrong claim."""
+    """Everything resting on one flagged claim. The ID must look like C<number> and be a flagged claim."""
     own = conn is None
     conn = conn or connect(read_only=True)
     try:
         if not re.fullmatch(r"C[0-9]+", str(root)):
             raise ReviewError(f"bad claim ID {root!r}; claim IDs look like C2")
-        wrong = wrong_claims(conn)
-        if root not in wrong:
-            raise ReviewError(f"{root} is not a wrong claim (refuted or replaced): pick one of {', '.join(wrong)}")
+        flagged = flagged_claims(conn)
+        if root not in flagged:
+            raise ReviewError(f"{root} is not a flagged claim (refuted or replaced): pick one of {', '.join(flagged)}")
         return run_query("blast_radius", conn, {"root": root})
     finally:
         if own:
@@ -303,16 +321,32 @@ def main():
         if args.cmd == "load":
             load(args.json)
         elif args.cmd == "query":
-            show(args.name, run_query(args.name))
+            conn = connect(read_only=True)
+            try:
+                show(args.name, run_query(args.name, conn))
+                if args.name == "at_risk" and at_risk_cut_off(conn):
+                    print("  warning:", CUTOFF_WARNING)
+            finally:
+                conn.close()
         elif args.cmd == "blast":
-            show(f"blast radius of {args.claim}", blast(args.claim))
+            conn = connect(read_only=True)
+            try:
+                show(f"blast radius of {args.claim}", blast(args.claim, conn))
+                if blast_cut_off(args.claim, conn):
+                    print("  warning:", CUTOFF_WARNING)
+            finally:
+                conn.close()
         elif args.cmd == "report":
             conn = connect(read_only=True)
             try:
                 for n in QUERIES:
                     show(n, run_query(n, conn))
-                for w in wrong_claims(conn):
+                    if n == "at_risk" and at_risk_cut_off(conn):
+                        print("  warning:", CUTOFF_WARNING)
+                for w in flagged_claims(conn):
                     show(f"blast radius of {w}", blast(w, conn))
+                    if blast_cut_off(w, conn):
+                        print("  warning:", CUTOFF_WARNING)
             finally:
                 conn.close()
         elif args.cmd == "add-claim":

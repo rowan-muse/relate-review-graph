@@ -1,8 +1,9 @@
 // Claims that rest, directly or through a chain of up to 10 steps, on a
-// claim that was refuted or replaced. These need re-checking. One row per
+// flagged claim (refuted by at least one reviewer, or replaced). These need re-checking. One row per
 // claim: the shortest chain as a readable path ("→" means "rests on"), every
-// route in all_chains (shortest first), and every bad claim it rests on.
-// Chains longer than 10 steps are not followed, and nothing signals that.
+// route in all_chains (shortest first), and every flagged claim it rests on.
+// Chains longer than 10 steps are not followed; the page and the command line
+// warn when a chain reaches that limit (see at_risk_cutoff).
 MATCH (bad:Claim)
 WHERE (bad)<-[:REPLACES]-(:Claim)
    OR (bad)<-[:CHECKED]-(:Verdict {outcome: 'refuted'})

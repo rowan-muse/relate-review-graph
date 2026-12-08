@@ -1,8 +1,8 @@
 # review-graph
 
-Who checked what, and what does a wrong claim break? A small review protocol stored as a graph in Relate.
+Who checked what, and what does a flagged claim break? A small review protocol stored as a graph in Relate.
 
-**Live demo:** https://rowan-muse.github.io/relate-review-graph/ — the real Relate engine (WebAssembly) running in your browser on the sample record. Click any of the six questions, or type your own Cypher.
+**Live demo:** https://rowan-muse.github.io/relate-review-graph/ — the real Relate engine (WebAssembly) running in your browser on the sample record. Click any of the six questions, or type your own Cypher. The blast-radius answer is also drawn as a small graph.
 
 *Where the sample comes from:* claims C1–C13 and their corrections come from the public [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder) project. Reviewer names, verdicts and the illustrative chain claims C14–C16 were written for this demo.
 
@@ -18,10 +18,14 @@ This tool keeps the review record as a graph, so six questions get one-query ans
 | Where do two different reviewers disagree? (one reviewer changing their mind doesn't count) | `disagreements` |
 | Who checked what, and did anyone check their own work? | `who_checked_what` |
 | What was replaced, by what, and why? (the reason is stored on the `REPLACES` edge, which points from the newer claim to the older one) | `replaced` |
-| Which claims rest, directly or through a chain, on something refuted or replaced? (one row per claim; shortest chain shown as a path like `C15 → C14 → C13 → C2`, every route in `all_chains`) | `at_risk` |
-| Pick one wrong claim: what rests on it, by every route, and where do routes meet? | `blast_radius` |
+| Which claims rest, directly or through a chain, on a flagged claim (refuted by at least one reviewer, or replaced)? (one row per claim; shortest chain shown as a path like `C15 → C14 → C13 → C2`, every route in `all_chains`) | `at_risk` |
+| Pick one flagged claim: which claims rest on it, by every route, and where do routes meet? (drawn as a graph on the demo page) | `blast_radius` |
 
-The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, that C14 and C15 were built on C13 in turn, and that C16 rests on two different wrong claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them. `blast_radius` turns it around: start from one wrong claim and walk every `DEPENDS_ON` route back to whatever rests on it. Pick C2 and you get C13, C14, C15 and C16 with the route to each; pick C8 and you get C16, flagged as also resting on C2. In every path, `→` means "rests on".
+The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, that C14 and C15 were built on C13 in turn, and that C16 rests on two different flagged claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them. `blast_radius` turns it around: start from one flagged claim and find every claim that rests on it. Pick C2 and you get C13, C14, C15 and C16 with the route to each; pick C8 and you get C16, which also rests on C2.
+
+**Direction, plainly.** `(A)-[:DEPENDS_ON]->(B)` means A rests on B. In every path, `→` means "rests on": `C14 → C13 → C2` reads "C14 rests on C13, which rests on C2". `at_risk` starts from each claim and follows `DEPENDS_ON` forward to what it rests on; `blast_radius` starts from the flagged claim and follows the same edges backwards to the claims that rest on it.
+
+**Flagged, not settled.** A *flagged* claim is one refuted by at least one reviewer, or replaced by a newer claim. That is a reason to re-check, not a final verdict: C12 has one reviewer confirming it and one refuting it, and it is flagged.
 
 Intended users: small research groups, open-source reviewers, and multi-agent setups where AI agents check each other's work and need a record a human can audit.
 
@@ -59,9 +63,9 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 
-python review_graph.py report            # all six questions on the committed store (blast radius for each wrong claim)
+python review_graph.py report            # all six questions on the committed store (blast radius for each flagged claim)
 python review_graph.py query at_risk     # one query
-python review_graph.py blast C2          # blast radius of one wrong claim (refuted or replaced)
+python review_graph.py blast C2          # blast radius of one flagged claim (refuted or replaced)
 ```
 
 Rebuild the store from the sample data:
@@ -91,27 +95,27 @@ After changing `data/` or `cypher/`, regenerate the browser demo's seed and quer
 
 ## Browser demo
 
-`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the six questions in `demo-site/queries.js`. The blast-radius picker lists the wrong claims read from the graph and passes the chosen ID as a query parameter (`$root`), after checking it looks like `C<number>` and is on that list. Queries go through `demo-site/safe.js`, so an engine error shows as an error message instead of breaking the page, and the status line says "running" only after the seed loaded and a first query answered. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
+`demo-site/` is a static page that loads the official `@relate/relate-wasm` 1.5.0 build (unmodified, Apache-2.0, in `demo-site/vendor/` with its licence and checksums), seeds it from `demo-site/seed.cypher` (the same sample record), and runs the six questions in `demo-site/queries.js`. The blast-radius picker lists the flagged claims read from the graph and passes the chosen ID as a query parameter (`$root`), after checking it looks like `C<number>` and is on that list. Queries go through `demo-site/safe.js`, so an engine error shows as an error message instead of breaking the page, and the status line says "running" only after the seed loaded and a first query answered. `demo-site/graph.js` draws the blast-radius result as a small inline SVG graph (no libraries): the chosen flagged claim on the left, each claim placed by how many steps away it is, an arrow for every step of every route, and dashed links to other flagged claims a claim also rests on. To run it locally: `cd demo-site && python3 -m http.server 8000`, then open http://localhost:8000. It is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Where the data lives
 
 - `store/review.rl`: the persistent Relate store (single file), committed.
 - `data/sample_claims.json`: the sample record it was built from.
-- `cypher/`: schema, the six question queries, and `wrong_claims` (fills the blast-radius picker).
+- `cypher/`: schema, the six question queries, `flagged_claims` (fills the blast-radius picker), and `at_risk_cutoff` / `blast_cutoff` (the 10-step-limit checks).
 - `tests/`: integration tests for the six questions.
 - `tools/`: `build_demo.py` regenerates the demo's seed and queries; `check_demo.mjs` runs them on the vendored engine; `check_page.mjs` runs the page itself.
 
 ## Sample data
 
-Claims C1–C13 come from the public README of [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder), a small light-curve project. That record includes real corrections: an eyeballed 1.4-day period replaced by a measured 1.325 days, a "previously unremarked" star that turned out to be catalogued, and a "no transits found" claim refuted by a known planet candidate the method missed. Each sourced claim points to where it came from through `SUPPORTS` edges from `Source` nodes (a catalogue entry, an analysis output, or the tess-dip-finder README); see `data/sample_claims.json`. "Reviewer B" and "Reviewer C" are placeholder names; their verdicts were written for the demo and are not real people's reviews. Claims C14–C16 are also written for the demo (marked `"illustrative": true` in the data and `illustrative` on the node): plausible follow-on inferences that show a multi-step chain resting on wrong claims, not findings. In short: claims C1–C13 and their corrections come from tess-dip-finder; reviewer names, verdicts and the illustrative chain claims were written for this demo.
+Claims C1–C13 come from the public README of [tess-dip-finder](https://github.com/rowan-muse/tess-dip-finder), a small light-curve project. That record includes real corrections: an eyeballed 1.4-day period replaced by a measured 1.325 days, a "previously unremarked" star that turned out to be catalogued, and a "no transits found" claim refuted by a known planet candidate the method missed. Each sourced claim points to where it came from through `SUPPORTS` edges from `Source` nodes (a catalogue entry, an analysis output, or the tess-dip-finder README); see `data/sample_claims.json`. "Reviewer B" and "Reviewer C" are placeholder names; their verdicts were written for the demo and are not real people's reviews. Claims C14–C16 are also written for the demo (marked `"illustrative": true` in the data and `illustrative` on the node): plausible follow-on inferences that show a multi-step chain resting on flagged claims, not findings. In short: claims C1–C13 and their corrections come from tess-dip-finder; reviewer names, verdicts and the illustrative chain claims were written for this demo.
 
 ## Limits
 
 - Small by design: one file, a handful of queries, a command line, and a one-page browser demo (`demo-site/`).
 - The browser demo keeps its store in memory: anything you add there vanishes on reload. The persistent record is `store/review.rl`.
 - Claim IDs are chosen by hand; there is no duplicate-meaning detection.
-- `at_risk` and `blast_radius` follow chains up to 10 steps. Longer chains are not followed, and nothing signals that they were cut off: an empty or short answer is not proof that nothing deeper is at risk.
-- "Wrong" means refuted by at least one verdict or replaced. C12 is refuted by one reviewer and confirmed by another, so it counts as wrong for `at_risk` and `blast_radius` (nothing rests on it in the sample).
+- `at_risk` and `blast_radius` follow chains up to 10 steps. Longer chains are not followed. When a chain reaches that limit, the page and the command line say: "Some chains reach the 10-step limit; results may be cut off." The check (`at_risk_cutoff`, `blast_cutoff`) errs on the side of warning: for `at_risk` it fires if any 10-step chain could continue, even if nothing flagged lies beyond.
+- "Flagged" means refuted by at least one verdict or replaced; it does not mean settled. C12 is refuted by one reviewer and confirmed by another, so it is flagged for `at_risk` and `blast_radius` (nothing rests on it in the sample).
 - Verdicts are recorded, not judged: the tool shows disagreement but does not decide who is right.
 - `.cypher` files are split into statements on `;`, so a semicolon inside a string literal would break a statement (the shipped files have none).
 - Each claim has exactly one author (`MADE`); co-authored claims aren't modelled, so `unreviewed` treats "independent" as "anyone but that one author".

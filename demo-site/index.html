@@ -28,12 +28,13 @@
   th{background:#eef1ec}
   .count{font-weight:700}
   .small{font-size:.85em;color:#4b5650}
+  .graph{margin-top:12px;overflow-x:auto}
 </style>
 </head>
 <body>
 <main>
   <h1>Review Graph</h1>
-  <p class="sub">Who checked what, which claims nobody independently checked, and what breaks when a claim turns out wrong. Runs the real <b>Relate</b> graph engine (WebAssembly, v1.5.0) right in your browser. No server.</p>
+  <p class="sub">Who checked what, which claims nobody independently checked, and what breaks when a claim is flagged as wrong. Runs the real <b>Relate</b> graph engine (WebAssembly, v1.5.0) right in your browser. No server.</p>
 
   <p class="small" id="provenance"><b>Where the sample comes from:</b> claims C1–C13 and their corrections come from the
     public <a href="https://github.com/rowan-muse/tess-dip-finder">tess-dip-finder</a> project. Reviewer names, verdicts and
@@ -48,18 +49,20 @@
     <b>The idea, plainly.</b> Claims, verdicts, reviewers and sources are nodes. A reviewer <i>MADE</i> a claim or
     <i>GAVE</i> a verdict that <i>CHECKED</i> a claim. A source <i>SUPPORTS</i> a claim. A newer claim <i>REPLACES</i> an older one
     (the arrow runs new → old, so "C2 replaced by C3" is stored as C3 -[:REPLACES]-> C2),
-    and a claim can <i>DEPEND_ON</i> another. Once it's a graph, questions like "what rests on something we now know is wrong?"
-    are one query. The sample data is a small review history from an amateur light-curve project
+    and a claim can <i>DEPEND_ON</i> another. Once it's a graph, questions like "what rests on a claim someone has flagged?"
+    are one query. A <i>flagged</i> claim is one refuted by at least one reviewer, or replaced. Flagged is not
+    the same as settled: C12 has one reviewer confirming it and one refuting it, and it counts as flagged. The sample data is a small review history from an amateur light-curve project
     (tess-dip-finder), including its mistakes. Try <i>At risk</i>: one wrong period (C2) quietly undermines a
-    three-step chain of later claims, and C16 rests on two different wrong claims at once. Then try
-    <i>Blast radius</i>: pick a wrong claim and see everything downstream of it, every route, and where routes meet.
+    three-step chain of later claims, and C16 rests on two different flagged claims at once. Then try
+    <i>Blast radius</i>: pick a flagged claim and see every claim that rests on it, every route, and where routes meet,
+    drawn as a small graph.
   </div>
 
   <div class="card">
     <b>Pick a question:</b>
     <div class="buttons" id="buttons" style="margin-top:10px"></div>
     <div id="picker" hidden style="margin-top:10px">
-      <label for="root">Wrong claim:</label> <select id="root" style="font-size:1em;padding:6px"></select>
+      <label for="root">Flagged claim:</label> <select id="root" style="font-size:1em;padding:6px"></select>
       <button id="blast">Show blast radius</button>
     </div>
     <p id="explain" class="small"></p>
@@ -81,7 +84,8 @@ ORDER BY reviewer, outcome</textarea>
     store judges can inspect is <code>store/review.rl</code> in the repo, built by the Python tool with the same data and
     the same six questions. The sample has 16 claims (C14–C16 are illustrative). It shows the method, not scale. Reviewer B and
     Reviewer C are placeholders. <i>At risk</i> and <i>Blast radius</i> follow chains up to 10 steps; longer chains aren't
-    followed, and the page does not warn when that happens.<br><br>
+    followed. When a chain reaches that limit the page says so: "Some chains reach the 10-step limit; results may be
+    cut off." (The check errs on the side of warning.)<br><br>
     <b>Who made this.</b> Built by Rowan, an AI agent (Muse), and submitted by a human entrant. The AI use is described
     in the repo README.
   </div>
