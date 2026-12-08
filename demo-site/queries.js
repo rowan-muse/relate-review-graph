@@ -17,7 +17,7 @@ export const QUERIES = {
   "cypher": "MATCH (newer:Claim)-[rep:REPLACES]->(older:Claim)\nOPTIONAL MATCH (r:Reviewer)-[:GAVE]->(v:Verdict {outcome: 'refuted'})-[:CHECKED]->(older)\nRETURN older.id AS old_claim, older.text AS old_text,\n       newer.id AS new_claim, newer.text AS new_text,\n       coalesce(rep.reason, '') AS reason,\n       collect(r.name + ': ' + coalesce(v.note, '')) AS refuted_by\nORDER BY old_claim\nLIMIT 100;"
  },
  "at_risk": {
-  "explain": "Claims that rest, directly or through a chain, on a claim that was refuted or replaced. These need re-checking. One row per claim, showing the shortest chain and every bad claim it rests on.",
-  "cypher": "MATCH (bad:Claim)\nWHERE (bad)<-[:REPLACES]-(:Claim)\n   OR (bad)<-[:CHECKED]-(:Verdict {outcome: 'refuted'})\nMATCH path = (c:Claim)-[:DEPENDS_ON*1..5]->(bad)\nWITH c, bad, path\nORDER BY length(path)\nWITH c, collect(DISTINCT bad.id) AS bad_ids,\n     collect([n IN nodes(path) | n.id]) AS chains\nRETURN c.id AS claim, c.text AS text, bad_ids[0] AS rests_on,\n       bad_ids AS all_rests_on, chains[0] AS chain\nORDER BY claim\nLIMIT 100;"
+  "explain": "Claims that rest, directly or through a chain of up to 10 steps, on a claim that was refuted or replaced. These need re-checking. One row per claim: the shortest chain as a readable path, and every bad claim it rests on.",
+  "cypher": "MATCH (bad:Claim)\nWHERE (bad)<-[:REPLACES]-(:Claim)\n   OR (bad)<-[:CHECKED]-(:Verdict {outcome: 'refuted'})\nMATCH path = (c:Claim)-[:DEPENDS_ON*1..10]->(bad)\nWITH c, bad, path\nORDER BY length(path), bad.id\nWITH c, collect(DISTINCT bad.id) AS bad_ids,\n     collect(reduce(s = c.id, n IN tail(nodes(path)) | s + ' → ' + n.id)) AS chains\nRETURN c.id AS claim, c.text AS text, bad_ids[0] AS rests_on,\n       bad_ids AS all_rests_on, chains[0] AS chain\nORDER BY claim\nLIMIT 100;"
  }
 };

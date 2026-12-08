@@ -26,7 +26,8 @@ def seed(data):
         out.append(f"CREATE (:Source {{id: {q(s['id'])}, kind: {q(s['kind'])}, ref: {q(s['ref'])}}});")
     for c in data["claims"]:
         out.append(f"MATCH (r:Reviewer {{name: {q(c['made_by'])}}}) CREATE (r)-[:MADE]->"
-                   f"(:Claim {{id: {q(c['id'])}, text: {q(c['text'])}, label: {q(c['label'])}}});")
+                   f"(:Claim {{id: {q(c['id'])}, text: {q(c['text'])}, label: {q(c['label'])}, "
+                   f"illustrative: {'true' if c.get('illustrative') else 'false'}}});")
         for s in c.get("sources", []):
             out.append(f"MATCH (s:Source {{id: {q(s)}}}), (c:Claim {{id: {q(c['id'])}}}) CREATE (s)-[:SUPPORTS]->(c);")
     # second pass so DEPENDS_ON / REPLACES may point forward

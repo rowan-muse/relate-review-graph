@@ -22,7 +22,7 @@ for (const [name, { cypher }] of Object.entries(QUERIES)) {
   const ids = res.rows.map((r) => r.claim ?? r.old_claim).join(",");
   console.log(`${name}: ${res.rows.length} rows  [${ids}]`);
   if (name === "replaced") for (const r of res.rows) console.log("   reason:", r.reason);
-  if (name === "at_risk") for (const r of res.rows) console.log("   ", r.claim, "rests on", r.rests_on, "chain", JSON.stringify(r.chain));
+  if (name === "at_risk") for (const r of res.rows) console.log("   ", r.claim, "rests on", r.rests_on, "all", JSON.stringify(r.all_rests_on), "chain", JSON.stringify(r.chain));
 }
 // The page's error path: a bad query or a throwing engine must give an error envelope, not a crash.
 const badQuery = safeRun(db, "THIS IS NOT CYPHER");

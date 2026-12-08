@@ -70,10 +70,11 @@ class SampleRecord(unittest.TestCase):
     def test_size(self):
         n = list(self.conn.execute("MATCH (n) RETURN count(n) AS n"))[0]["n"]
         e = list(self.conn.execute("MATCH ()-[r]->() RETURN count(r) AS n"))[0]["n"]
-        self.assertEqual((n, e), (34, 52))
+        self.assertEqual((n, e), (37, 59))
 
     def test_unreviewed(self):
-        self.assertEqual([r["claim"] for r in self.q("unreviewed")], ["C10", "C11", "C13", "C3", "C6"])
+        self.assertEqual([r["claim"] for r in self.q("unreviewed")],
+                         ["C10", "C11", "C13", "C14", "C15", "C16", "C3", "C6"])
 
     def test_disagreements(self):
         self.assertEqual([r["claim"] for r in self.q("disagreements")], ["C12", "C4"])
@@ -90,7 +91,20 @@ class SampleRecord(unittest.TestCase):
 
     def test_at_risk(self):
         rows = self.q("at_risk")
-        self.assertEqual([(r["claim"], r["rests_on"], r["chain"]) for r in rows], [("C13", "C2", ["C13", "C2"])])
+        self.assertEqual([(r["claim"], r["rests_on"], r["chain"]) for r in rows],
+                         [("C13", "C2", "C13 → C2"),
+                          ("C14", "C2", "C14 → C13 → C2"),
+                          ("C15", "C2", "C15 → C14 → C13 → C2"),
+                          ("C16", "C8", "C16 → C8")])
+
+    def test_at_risk_two_wrong_roots(self):
+        # C16 rests on refuted C8 directly and on replaced C2 through C15 -> C14 -> C13.
+        c16 = [r for r in self.q("at_risk") if r["claim"] == "C16"][0]
+        self.assertEqual(c16["all_rests_on"], ["C8", "C2"], "nearest wrong root first")
+
+    def test_illustrative_claims_are_marked(self):
+        rows = self.conn.execute("MATCH (c:Claim) WHERE c.illustrative RETURN c.id AS id ORDER BY id")
+        self.assertEqual([r["id"] for r in rows], ["C14", "C15", "C16"])
 
 
 class EdgeCases(unittest.TestCase):
@@ -133,7 +147,17 @@ class EdgeCases(unittest.TestCase):
         rows = self.run_on(data, "at_risk")
         self.assertEqual([r["claim"] for r in rows], ["X2", "X3", "X4"])
         x4 = rows[2]
-        self.assertEqual(x4["chain"], ["X4", "X1"], "shortest chain first")
+        self.assertEqual(x4["chain"], "X4 → X1", "shortest chain first")
+
+    def test_chains_up_to_ten_steps_are_followed_longer_ones_are_not(self):
+        # X0 is refuted; X1..X11 each rest on the previous one. X10 is 10 steps away, X11 is 11.
+        claims = [claim("X0")] + [claim(f"X{i}", depends_on=[f"X{i-1}"]) for i in range(1, 12)]
+        rows = self.run_on(fixture(claims, [verdict("V1", "X0", "B", "refuted")]), "at_risk")
+        found = {r["claim"] for r in rows}
+        self.assertIn("X10", found)
+        self.assertNotIn("X11", found)
+        x10 = [r for r in rows if r["claim"] == "X10"][0]
+        self.assertEqual(x10["chain"], " → ".join(f"X{i}" for i in range(10, -1, -1)))
 
 
 class WriteGuards(unittest.TestCase):

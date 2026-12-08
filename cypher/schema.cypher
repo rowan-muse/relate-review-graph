@@ -6,6 +6,7 @@
 //         (Claim)-[:REPLACES]->(Claim)      newer claim replaces older one
 //         (Claim)-[:DEPENDS_ON]->(Claim)    claim rests on another claim
 // Claim.label is one of: verified | reported | inferred | unknown
+// Claim.illustrative is true for sample claims written only for the demo
 // Verdict.outcome is one of: confirmed | refuted | unclear
 CREATE CONSTRAINT claim_id IF NOT EXISTS FOR (c:Claim) REQUIRE c.id IS UNIQUE;
 CREATE CONSTRAINT verdict_id IF NOT EXISTS FOR (v:Verdict) REQUIRE v.id IS UNIQUE;

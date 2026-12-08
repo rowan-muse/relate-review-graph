@@ -101,8 +101,9 @@ def add_claim(conn, c, new_kind=None):
     require_reviewer(conn, c["made_by"], new_kind)
     conn.execute(
         "MATCH (r:Reviewer {name: $by}) "
-        "CREATE (r)-[:MADE]->(:Claim {id: $id, text: $text, label: $label})",
-        {"by": c["made_by"], "id": cid, "text": c["text"], "label": c["label"]})
+        "CREATE (r)-[:MADE]->(:Claim {id: $id, text: $text, label: $label, illustrative: $ill})",
+        {"by": c["made_by"], "id": cid, "text": c["text"], "label": c["label"],
+         "ill": bool(c.get("illustrative", False))})
     for s in srcs:
         conn.execute("MATCH (s:Source {id: $s}), (c:Claim {id: $c}) CREATE (s)-[:SUPPORTS]->(c)",
                      {"s": s, "c": cid})

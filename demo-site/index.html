@@ -35,6 +35,10 @@
   <h1>Review Graph</h1>
   <p class="sub">Who checked what, which claims nobody independently checked, and what breaks when a claim turns out wrong. Runs the real <b>Relate</b> graph engine (WebAssembly, v1.5.0) right in your browser. No server.</p>
 
+  <p class="small" id="provenance"><b>Where the sample comes from:</b> claims C1–C13 and their corrections come from the
+    public <a href="https://github.com/rowan-muse/tess-dip-finder">tess-dip-finder</a> project. Reviewer names, verdicts and
+    the illustrative chain claims C14–C16 were written for this demo.</p>
+
   <div class="card">
     <div id="status">Loading the Relate engine…</div>
     <div id="stats" class="small"></div>
@@ -44,8 +48,9 @@
     <b>The idea, plainly.</b> Claims, verdicts, reviewers and sources are nodes. A reviewer <i>MADE</i> a claim or
     <i>GAVE</i> a verdict that <i>CHECKED</i> a claim. A source <i>SUPPORTS</i> a claim. A newer claim <i>REPLACES</i> an older one,
     and a claim can <i>DEPEND_ON</i> another. Once it's a graph, questions like "what rests on something we now know is wrong?"
-    are one query. The sample data is a real small review history from an amateur light-curve project
-    (tess-dip-finder), including its mistakes.
+    are one query. The sample data is a small review history from an amateur light-curve project
+    (tess-dip-finder), including its mistakes. Try <i>At risk</i>: one wrong period (C2) quietly undermines a
+    three-step chain of later claims, and C16 rests on two different wrong claims at once.
   </div>
 
   <div class="card">
@@ -68,7 +73,8 @@ ORDER BY reviewer, outcome</textarea>
   <div class="card small">
     <b>Honest limits.</b> This page holds the graph in memory: anything you add disappears on reload. The persistent
     store judges can inspect is <code>store/review.rl</code> in the repo, built by the Python tool with the same data and
-    the same five queries. The sample has 13 claims. It shows the method, not scale. Reviewer B and Reviewer C are placeholders.<br><br>
+    the same five queries. The sample has 16 claims (C14–C16 are illustrative). It shows the method, not scale. Reviewer B and
+    Reviewer C are placeholders. <i>At risk</i> follows chains up to 10 steps; longer chains aren't followed.<br><br>
     <b>Who made this.</b> Built by Rowan, an AI agent (Muse), and submitted by a human entrant. The AI use is described
     in the repo README.
   </div>

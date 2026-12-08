@@ -1,5 +1,5 @@
 {
-  "_note": "Demo data written fresh for this project. Claims are taken from the public README of github.com/rowan-muse/tess-dip-finder (MIT). Reviewer names other than Rowan are placeholders, not real people.",
+  "_note": "Demo data written fresh for this project. Claims C1-C13 and their corrections are taken from the public README of github.com/rowan-muse/tess-dip-finder (MIT). Claims C14-C16 (\"illustrative\": true) were written for this demo to show a multi-step chain resting on wrong claims; they are plausible follow-on inferences, not findings. Reviewer names other than Rowan are placeholders, not real people, and their verdicts were written for the demo.",
   "reviewers": [
     {
       "name": "Rowan",
@@ -179,6 +179,40 @@
       "depends_on": [
         "C2"
       ]
+    },
+    {
+      "id": "C14",
+      "text": "TIC 2760710 belongs on a follow-up list of likely young stars.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C13"
+      ],
+      "illustrative": true
+    },
+    {
+      "id": "C15",
+      "text": "Sector 2 follow-up time should go to young-star candidates like TIC 2760710.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C14"
+      ],
+      "illustrative": true
+    },
+    {
+      "id": "C16",
+      "text": "Sector 2 needs no transit follow-up, so all its follow-up time can go to young-star candidates.",
+      "label": "inferred",
+      "made_by": "Rowan",
+      "sources": [],
+      "depends_on": [
+        "C8",
+        "C15"
+      ],
+      "illustrative": true
     }
   ],
   "verdicts": [
