@@ -41,6 +41,36 @@ ok(!/<script|https?:\/\/(?!www\.w3\.org)/.test(svg), "drawing has no scripts or 
 ok(!els.result.innerHTML.includes("10-step limit"), "no cut-off warning on the sample (blast C2)");
 els.root.value = "C5"; els.blast.onclick(); ok(!els.result.innerHTML.includes("<svg") && els.result.innerHTML.includes("Nothing rests on C5."), "C5: no drawing, nothing-rests note");
 els.root.value = "C3"; els.blast.onclick(); ok(els.result.innerHTML.includes("Pick one of the flagged claims"), "C3 refused with flagged wording");
+// Drawing layout: caption and legend are whole HTML text; no "also rests on" label sits on a box or
+// outside the drawing, for every flagged claim in the sample and for a made-up wider graph.
+const { blastSvg } = await import(pathToFileURL(path.join(dir, "graph.js")).href);
+const layout = (html) => {
+  const svg = (html.match(/<svg[\s\S]*<\/svg>/) || [""])[0]; if (!svg) return { probs: [], labels: [] };
+  const W = +svg.match(/data-width="([\d.]+)"/)[1], H = +svg.match(/data-height="([\d.]+)"/)[1];
+  const rects = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  const labs = [...svg.matchAll(/class="alsolabel" data-box="([\d.,]+)"[^>]*>([^<]*)</g)].map(m => ({ b: m[1].split(",").map(Number), t: m[2] }));
+  const ov = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+  const probs = [];
+  for (const l of labs) { for (const r of rects) if (ov(l.b, r)) probs.push(`"${l.t}" on a box`); if (l.b[0] + l.b[2] > W || l.b[1] + l.b[3] > H) probs.push(`"${l.t}" outside`); }
+  for (const r of rects) if (r[0] + r[2] > W || r[1] + r[3] > H) probs.push(`box outside`);
+  for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) if (ov(labs[i].b, labs[j].b)) probs.push("labels overlap");
+  return { probs, labels: labs.map(l => l.t), svg };
+};
+const CAP = /class="small gcap">Steps from C\d+ → +\(arrows point at what a claim rests on\)<\/p>/;
+const LEG = /class="small gleg">Red: chosen flagged claim\. Thick border: rests on more than one claim here\. Dashed: another flagged claim\.<\/p>/;
+for (const id of ["C2", "C5", "C8", "C12"]) {
+  els.root.value = id; els.blast.onclick(); const h = els.result.innerHTML, L = layout(h);
+  if (h.includes("<svg")) {
+    ok(CAP.test(h) && LEG.test(h) && !/<svg[\s\S]*(Steps from|Red: chosen)[\s\S]*<\/svg>/.test(h), `${id}: caption and legend whole, outside the drawing`);
+    ok(!L.probs.length, `${id}: labels clear of boxes and inside the drawing (${L.labels.join("; ") || "no labels"})${L.probs.length ? " " + L.probs.join(", ") : ""}`);
+    ok(/style="display:block;width:100%;min-width:\d+px;max-width:\d+px;height:auto/.test(L.svg), `${id}: drawing scales with the page`);
+  } else ok(id === "C5" || id === "C12", `${id}: no drawing (nothing rests on it)`);
+}
+els.root.value = "C8"; els.blast.onclick(); ok(layout(els.result.innerHTML).labels.includes("C16 also rests on C2"), "C8: label reads 'C16 also rests on C2'");
+const wide = blastSvg("C2", [{ claim: "C20", steps: 1, routes: ["C20 → C2"], also: ["C8", "C5"] }, { claim: "C21", steps: 1, routes: ["C21 → C2"], also: ["C8"] },
+  { claim: "C22", steps: 2, routes: ["C22 → C20 → C2", "C22 → C21 → C2"], also: ["C5"] }, { claim: "C23", steps: 3, routes: ["C23 → C22 → C20 → C2"], also: [] }]);
+const LW = layout(wide);
+ok(CAP.test(wide) && LEG.test(wide) && !LW.probs.length && LW.labels.length === 2, `made-up wider graph: ${LW.labels.join("; ")}${LW.probs.length ? " " + LW.probs.join(", ") : ""}`);
 for (const b of els.buttons.children) if (b.dataset.q === "at_risk") b.onclick();
 ok(!els.result.innerHTML.includes("10-step limit"), "no cut-off warning on the sample (at risk)");
 els.free.value = "MATCH (c:Claim {id: 'C16'}) CREATE (c)<-[:DEPENDS_ON]-(:Claim {id: 'C201'})<-[:DEPENDS_ON]-(:Claim {id: 'C202'})<-[:DEPENDS_ON]-(:Claim {id: 'C203'})<-[:DEPENDS_ON]-(:Claim {id: 'C204'})<-[:DEPENDS_ON]-(:Claim {id: 'C205'})<-[:DEPENDS_ON]-(:Claim {id: 'C206'})<-[:DEPENDS_ON]-(:Claim {id: 'C207'})<-[:DEPENDS_ON]-(:Claim {id: 'C208'})";
