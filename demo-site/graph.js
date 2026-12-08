@@ -46,7 +46,7 @@ export function blastSvg(root, items) {
   // (every row has a free band between boxes), so a label never sits on a box.
   const alsoBy = new Map();
   for (const e of edges.values()) if (e.also) { if (!alsoBy.has(e.to)) alsoBy.set(e.to, []); alsoBy.get(e.to).push(e.from); }
-  const CH = 7.2, LF = 12; // rough character width at 12px, label font size
+  const CH = 8.4, LF = 14; // rough character width at 14px, label font size
   const labels = [];
   for (const [to, froms] of alsoBy) {
     const b = pos.get(to); if (!b) continue;
@@ -59,10 +59,11 @@ export function blastSvg(root, items) {
   const height = PAD + (maxRows - 1) * H + BH + 30;
   const incoming = new Map();
   for (const e of edges.values()) incoming.set(e.from, (incoming.get(e.from) || 0) + 1);
-  // Responsive: shrinks with the screen down to 75% of natural size; below that the box scrolls sideways
-  // (the page wraps it in an overflow-x:auto block) so labels stay readable on a phone.
+  // Responsive: shrinks with the screen down to 75% of natural size; below that only the drawing's own
+  // box (.gscroll, overflow-x:auto) scrolls sideways, so labels stay readable on a phone and the
+  // caption and legend above and below it stay put.
   let s = `<p class="small gcap">Steps from ${esc(root)} →  (arrows point at what a claim rests on)</p>`;
-  s += `<svg xmlns="http://www.w3.org/2000/svg" id="blastGraph" role="img" viewBox="0 0 ${width} ${height}" ` +
+  s += `<div class="gscroll"><svg xmlns="http://www.w3.org/2000/svg" id="blastGraph" role="img" viewBox="0 0 ${width} ${height}" ` +
     `data-width="${width}" data-height="${height}" ` +
     `style="display:block;width:100%;min-width:${Math.round(width * 0.75)}px;max-width:${width}px;height:auto;font-family:system-ui,sans-serif" ` +
     `aria-label="Graph of claims resting on ${esc(root)}">`;
@@ -99,7 +100,7 @@ export function blastSvg(root, items) {
   for (const l of labels) {
     s += `<text class="alsolabel" data-box="${l.x},${l.y},${l.w},${l.h}" x="${l.x}" y="${l.y + LF}" font-size="${LF}" fill="#8a6d1f">${esc(l.txt)}</text>`;
   }
-  s += "</svg>";
+  s += "</svg></div>";
   s += `<p class="small gleg">Red: chosen flagged claim. Thick border: rests on more than one claim here. Dashed: another flagged claim.</p>`;
   return s;
 }
