@@ -1,9 +1,9 @@
 // Review Graph demo: loads seed.cypher into the in-browser Relate engine
 // and runs the six review questions. Everything is local files, no CDN.
 import init, { RelateDb } from "./vendor/relate.js";
-import { QUERIES } from "./queries.js";
-import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js";
-import { blastSvg } from "./graph.js";
+import { QUERIES } from "./queries.js?v=20261207b";
+import { safeRun, scalar, pickRoot, byClaimNumber } from "./safe.js?v=20261207b";
+import { blastSvg } from "./graph.js?v=20261207b";
 
 const $ = (id) => document.getElementById(id);
 const LABELS = {
