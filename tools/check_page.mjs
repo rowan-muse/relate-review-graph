@@ -67,6 +67,18 @@ for (const id of ["C2", "C5", "C8", "C12"]) {
   } else ok(id === "C5" || id === "C12", `${id}: no drawing (nothing rests on it)`);
 }
 els.root.value = "C8"; els.blast.onclick(); ok(layout(els.result.innerHTML).labels.includes("C16 also rests on C2"), "C8: label reads 'C16 also rests on C2'");
+// Phone layout: only the table scrolls sideways. The row count, swipe hint, caption, drawing box and legend
+// sit outside the table's scroll wrapper; the drawing has its own scroll box; each new result starts at the left.
+const insideWrap = (h, re) => [...h.matchAll(/<div class="tablewrap">([\s\S]*?)<\/div>/g)].some(m => re.test(m[1]));
+for (const id of ["C2", "C8"]) {
+  els.root.value = id; els.result.scrollLeft = 250; els.blast.onclick(); const h = els.result.innerHTML;
+  ok(/^<p class="count">/.test(h) && /<div class="tablewrap"><table>/.test(h), `${id}: count first, table in its own scroll wrapper`);
+  ok(!insideWrap(h, /class="count"|gcap|gleg|<svg|swipe/), `${id}: count, hint, caption, drawing and legend outside the table's scroll wrapper`);
+  ok(/<div class="gscroll"><svg[\s\S]*<\/svg><\/div>/.test(h) && !/gscroll[^]*?(Steps from|Red: chosen)[^]*?<\/svg><\/div>/.test(h), `${id}: drawing in its own scroll box, caption and legend outside it`);
+  ok(els.result.scrollLeft === 0, `${id}: result scroll reset to the left edge`);
+}
+for (const b of els.buttons.children) if (b.dataset.q === "at_risk") { els.result.scrollLeft = 300; b.onclick(); }
+ok(els.result.scrollLeft === 0 && /<\/table><\/div><p class="small swipe">Swipe the table sideways/.test(els.result.innerHTML), "at risk: scroll reset, swipe hint under the table");
 const wide = blastSvg("C2", [{ claim: "C20", steps: 1, routes: ["C20 → C2"], also: ["C8", "C5"] }, { claim: "C21", steps: 1, routes: ["C21 → C2"], also: ["C8"] },
   { claim: "C22", steps: 2, routes: ["C22 → C20 → C2", "C22 → C21 → C2"], also: ["C5"] }, { claim: "C23", steps: 3, routes: ["C23 → C22 → C20 → C2"], also: [] }]);
 const LW = layout(wide);
