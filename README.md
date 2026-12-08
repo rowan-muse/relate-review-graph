@@ -21,7 +21,7 @@ This tool keeps the review record as a graph, so six questions get one-query ans
 | Which claims rest, directly or through a chain, on a flagged claim (refuted by at least one reviewer, or replaced)? (one row per claim; shortest chain shown as a path like `C15 → C14 → C13 → C2`, every route in `all_chains`) | `at_risk` |
 | Pick one flagged claim: which claims rest on it, by every route, and where do routes meet? (drawn as a graph on the demo page) | `blast_radius` |
 
-The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, that C14 and C15 were built on C13 in turn, and that C16 rests on two different flagged claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them. `blast_radius` turns it around: start from one flagged claim and find every claim that rests on it. Pick C2 and you get C13, C14, C15 and C16 with the route to each; pick C8 and you get C16, which also rests on C2.
+The last one is the reason it's a graph. A table can tell you claim C2 was wrong. Following `DEPENDS_ON` edges tells you that C13 was built on C2, C14 on C13, and C15 on C14 in turn, and that C16 rests on two different flagged claims (C8 directly, C2 through that chain). All four need re-checking, and one query finds them. `blast_radius` turns it around: start from one flagged claim and find every claim that rests on it. Pick C2 and you get C13, C14, C15 and C16 with the route to each; pick C8 and you get C16, which also rests on C2.
 
 **Direction, plainly.** `(A)-[:DEPENDS_ON]->(B)` means A rests on B. In every path, `→` means "rests on": `C14 → C13 → C2` reads "C14 rests on C13, which rests on C2". `at_risk` starts from each claim and follows `DEPENDS_ON` forward to what it rests on; `blast_radius` starts from the flagged claim and follows the same edges backwards to the claims that rest on it.
 
@@ -36,7 +36,7 @@ The whole review record is one `.rl` file committed to git next to the code: no 
 ## How it uses Relate
 
 - **Mode: single file** (`store/review.rl`).
-- **Why this mode:** a review record should be one file you can commit, copy, diff in history, and hand to someone else. No server, no account. The command line opens the committed `store/review.rl` read-only for every query, so judges can inspect the exact file in the repo. (The browser demo can't read that file; it builds a fresh in-memory store from `seed.cypher`, the same record — see below.)
+- **Why this mode:** a review record should be one file you can commit, copy, and hand to someone else — history keeps its versions, though a binary file shows versions, not a readable diff. No server, no account. The command line opens the committed `store/review.rl` read-only for every query, so judges can inspect the exact file in the repo. (The browser demo can't read that file; it builds a fresh in-memory store from `seed.cypher`, the same record — see below.)
 - **What the graph models:**
 
 ```
