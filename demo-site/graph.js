@@ -38,31 +38,54 @@ export function blastSvg(root, items) {
   let maxRows = 1, maxCol = 0;
   for (const [c, ids] of byCol) {
     ids.sort((a, b) => (a === root ? -1 : b === root ? 1 : num(a) - num(b)));
-    ids.forEach((id, i) => pos.set(id, { x: PAD + c * W, y: PAD + 18 + i * H }));
+    ids.forEach((id, i) => pos.set(id, { x: PAD + c * W, y: PAD + i * H }));
     maxRows = Math.max(maxRows, ids.length);
     maxCol = Math.max(maxCol, c);
   }
-  const width = PAD * 2 + maxCol * W + BW, height = PAD * 2 + 18 + (maxRows - 1) * H + BH + 22;
+  // "Also rests on" labels: one per other flagged claim, written in the empty gap under its box
+  // (every row has a free band between boxes), so a label never sits on a box.
+  const alsoBy = new Map();
+  for (const e of edges.values()) if (e.also) { if (!alsoBy.has(e.to)) alsoBy.set(e.to, []); alsoBy.get(e.to).push(e.from); }
+  const CH = 7.2, LF = 12; // rough character width at 12px, label font size
+  const labels = [];
+  for (const [to, froms] of alsoBy) {
+    const b = pos.get(to); if (!b) continue;
+    froms.sort((x, y) => num(x) - num(y));
+    const txt = `${froms.join(", ")} also ${froms.length > 1 ? "rest" : "rests"} on ${to}`;
+    labels.push({ txt, x: b.x, y: b.y + BH + 4, w: Math.ceil(txt.length * CH), h: LF + 4 });
+  }
+  let width = PAD * 2 + maxCol * W + BW;
+  for (const l of labels) width = Math.max(width, l.x + l.w + PAD);
+  const height = PAD + (maxRows - 1) * H + BH + 30;
   const incoming = new Map();
   for (const e of edges.values()) incoming.set(e.from, (incoming.get(e.from) || 0) + 1);
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" id="blastGraph" role="img" viewBox="0 0 ${width} ${height}" ` +
-    `style="width:100%;max-width:${width}px;height:auto;font-family:system-ui,sans-serif" ` +
+  // Responsive: shrinks with the screen down to 75% of natural size; below that the box scrolls sideways
+  // (the page wraps it in an overflow-x:auto block) so labels stay readable on a phone.
+  let s = `<p class="small gcap">Steps from ${esc(root)} →  (arrows point at what a claim rests on)</p>`;
+  s += `<svg xmlns="http://www.w3.org/2000/svg" id="blastGraph" role="img" viewBox="0 0 ${width} ${height}" ` +
+    `data-width="${width}" data-height="${height}" ` +
+    `style="display:block;width:100%;min-width:${Math.round(width * 0.75)}px;max-width:${width}px;height:auto;font-family:system-ui,sans-serif" ` +
     `aria-label="Graph of claims resting on ${esc(root)}">`;
   s += `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
     `<path d="M0,0 L10,5 L0,10 z" fill="#4b5650"/></marker></defs>`;
-  s += `<text x="${PAD}" y="${PAD}" font-size="13" fill="#4b5650">Steps from ${esc(root)} →  (arrows point at what a claim rests on)</text>`;
+  let alsoLane = 0;
   for (const e of edges.values()) {
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) continue;
     const x2 = b.x + BW, y2 = b.y + BH / 2;
-    // Route steps run box to box; "also rests on" links drop below the dependent and run left, clear of the route.
-    const d = e.also
-      ? `M${a.x + BW / 2},${a.y + BH} C${a.x + BW / 2},${y2} ${a.x + BW / 2},${y2} ${a.x},${y2} L${x2},${y2}`
-      : `M${a.x},${a.y + BH / 2} C${(a.x + x2) / 2},${a.y + BH / 2} ${(a.x + x2) / 2},${y2} ${x2},${y2}`;
+    // Route steps run box to box. "Also rests on" links stay in the empty bands: down into the gap under
+    // the dependent's row (below any label there), left along that gap, down a lane between the first two
+    // columns, then into the other flagged claim. They never cross a box.
+    let d;
+    if (e.also) {
+      const lane = PAD + BW + 10 + (alsoLane++ % 8) * 6, gy = a.y + BH + 25;
+      d = `M${a.x + BW / 2},${a.y + BH} L${a.x + BW / 2},${gy} L${lane},${gy} L${lane},${y2} L${x2},${y2}`;
+    } else {
+      d = `M${a.x},${a.y + BH / 2} C${(a.x + x2) / 2},${a.y + BH / 2} ${(a.x + x2) / 2},${y2} ${x2},${y2}`;
+    }
     s += `<path class="edge${e.also ? " also" : ""}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" ` +
       `d="${d}" fill="none" stroke="${e.also ? "#8a6d1f" : "#4b5650"}" ` +
       `stroke-width="1.6"${e.also ? ' stroke-dasharray="5 4"' : ""} marker-end="url(#arr)"/>`;
-    if (e.also) s += `<text x="${(a.x + x2) / 2}" y="${y2 - 6}" font-size="12" fill="#8a6d1f" text-anchor="middle">${esc(e.from)} also rests on ${esc(e.to)}</text>`;
   }
   for (const [id, p] of pos) {
     const isRoot = id === root, isOther = others.includes(id);
@@ -73,6 +96,10 @@ export function blastSvg(root, items) {
       `${isOther ? ' stroke-dasharray="5 4"' : ""}/>` +
       `<text x="${p.x + BW / 2}" y="${p.y + BH / 2 + 6}" font-size="17" font-weight="700" fill="#1d2420" text-anchor="middle">${esc(id)}</text></g>`;
   }
-  s += `<text x="${PAD}" y="${height - 6}" font-size="12" fill="#4b5650">Red: chosen flagged claim. Thick border: rests on more than one claim here. Dashed: another flagged claim.</text>`;
-  return s + "</svg>";
+  for (const l of labels) {
+    s += `<text class="alsolabel" data-box="${l.x},${l.y},${l.w},${l.h}" x="${l.x}" y="${l.y + LF}" font-size="${LF}" fill="#8a6d1f">${esc(l.txt)}</text>`;
+  }
+  s += "</svg>";
+  s += `<p class="small gleg">Red: chosen flagged claim. Thick border: rests on more than one claim here. Dashed: another flagged claim.</p>`;
+  return s;
 }
