@@ -10,6 +10,7 @@ const mk = (id) => (els[id] ??= { id, innerHTML: "", textContent: "", value: "",
 globalThis.document = { getElementById: mk, createElement: () => ({ dataset: {}, classList: { toggle() {} } }),
   querySelectorAll: () => els.buttons ? els.buttons.children : [] };
 globalThis.window = globalThis;
+const listeners = {}; globalThis.addEventListener = (t, f) => { listeners[t] = f; };
 mk("free").value = "MATCH (c:Claim) RETURN count(c) AS n";
 await import(pathToFileURL(path.join(dir, "app.js")).href);
 for (let i = 0; i < 50 && !window.__demoReady && !window.__demoError; i++) await new Promise(r => setTimeout(r, 100));
@@ -78,7 +79,23 @@ for (const id of ["C2", "C8"]) {
   ok(els.result.scrollLeft === 0, `${id}: result scroll reset to the left edge`);
 }
 for (const b of els.buttons.children) if (b.dataset.q === "at_risk") { els.result.scrollLeft = 300; b.onclick(); }
-ok(els.result.scrollLeft === 0 && /<\/table><\/div><p class="small swipe">Swipe the table sideways/.test(els.result.innerHTML), "at risk: scroll reset, swipe hint under the table");
+ok(els.result.scrollLeft === 0 && /<\/table><\/div><p class="small swipe" hidden>Swipe the table sideways/.test(els.result.innerHTML), "at risk: scroll reset, swipe hint under the table (hidden until it overflows)");
+// Swipe hint only when the table really overflows. Stand-in table wrapper with simulated widths.
+const atRisk = [...els.buttons.children].find(b => b.dataset.q === "at_risk");
+const hint = { hidden: true, classList: { contains: (c) => c === "swipe" } };
+const wrap = { scrollWidth: 0, clientWidth: 0, nextElementSibling: hint };
+els.result.querySelectorAll = (sel) => (sel === ".tablewrap" ? [wrap] : []);
+wrap.scrollWidth = 358; wrap.clientWidth = 358; hint.hidden = false; atRisk.onclick();
+ok(hint.hidden === true, "phone, table fits (358/358): swipe hint hidden");
+wrap.scrollWidth = 359; wrap.clientWidth = 358; hint.hidden = false; atRisk.onclick();
+ok(hint.hidden === true, "rounding slack (359/358): swipe hint hidden");
+wrap.scrollWidth = 520; wrap.clientWidth = 358; atRisk.onclick();
+ok(hint.hidden === false, "phone, table overflows (520/358): swipe hint shown");
+wrap.clientWidth = 900; listeners.resize?.();
+ok(typeof listeners.resize === "function" && hint.hidden === true, "after resize to wide (520/900): swipe hint hidden again");
+wrap.clientWidth = 358; listeners.resize?.();
+ok(hint.hidden === false, "after resize back to narrow: swipe hint shown again");
+delete els.result.querySelectorAll;
 const wide = blastSvg("C2", [{ claim: "C20", steps: 1, routes: ["C20 → C2"], also: ["C8", "C5"] }, { claim: "C21", steps: 1, routes: ["C21 → C2"], also: ["C8"] },
   { claim: "C22", steps: 2, routes: ["C22 → C20 → C2", "C22 → C21 → C2"], also: ["C5"] }, { claim: "C23", steps: 3, routes: ["C23 → C22 → C20 → C2"], also: [] }]);
 const LW = layout(wide);
